@@ -629,6 +629,7 @@ class LiquidGlassIsland(QWidget):
         self._listen_key_down = False
         self._swallow_listen_up = False
         self._available_update = None
+        self._up_to_date = False  # the last check found nothing newer
         self._settings_win = None
         self.panel_hot = False  # panel in front and not typing: the listen key works without the bubble
         self._hook_thread = threading.Thread(target=self._run_key_hook, daemon=True)
@@ -1594,9 +1595,19 @@ class LiquidGlassIsland(QWidget):
                     self._set_state("error", "Mic error", auto_hide_sec=ERROR_HIDE_SEC)
             elif ev == "update":
                 self._available_update = payload
+                self._up_to_date = payload is None
                 if self._settings_win is not None:
-                    self._settings_win.set_update_available(payload)
-                _show_update_toast(payload)
+                    self._settings_win.show_update_state()
+                if payload:
+                    _show_update_toast(self, payload)
+            elif ev == "installing":
+                # vixie closes itself. The installer only finds a vixie.exe that it is allowed to close, and an
+                # old vixie left open would keep the new one from starting.
+                threading.Thread(target=lambda: (time.sleep(3), os._exit(0)), daemon=True).start()
+                self._quitting = True
+                self._close_mic()
+                self.ear.enable(False)
+                self._finish_quit_app()
             elif ev == "toggle_music_if_free":
                 threading.Thread(target=self._toggle_music_if_free, args=(user32.GetForegroundWindow(),), daemon=True).start()
             elif ev == "toggle_music":
@@ -2048,7 +2059,7 @@ class LiquidGlassIsland(QWidget):
                 user32.PostThreadMessageW(self._hook_tid, WM_QUIT, 0, 0)
         except Exception:
             pass
-        QApplication.quit()
+        QApplication.exit(0)  # quit() would ask the open windows first, and Settings says no
 
 
 
@@ -2061,12 +2072,11 @@ def _check_for_updates_async(island):
             info = vixie_update.check()
         except Exception:
             return  # offline: nothing to say
-        if info:
-            island.ui_q.put(("update", info))
+        island.ui_q.put(("update", info))
     threading.Thread(target=_worker, daemon=True).start()
 
 
-def _install_update_async(info, on_fail):
+def _install_update_async(island, info, on_fail):
     """on_fail is called from the worker thread, so it should only emit a signal."""
     def _worker():
         try:
@@ -2074,10 +2084,12 @@ def _install_update_async(info, on_fail):
         except Exception as e:
             print(f"[Update] {e}")
             on_fail()
+        else:
+            island.ui_q.put(("installing", None))
     threading.Thread(target=_worker, daemon=True).start()
 
 
-def _show_update_toast(info):
+def _show_update_toast(island, info):
     """Non-blocking clickable toast shown only when a newer GitHub release exists."""
     from PyQt6.QtWidgets import QPushButton, QApplication
     from PyQt6.QtCore import Qt, QTimer
@@ -2115,7 +2127,7 @@ def _show_update_toast(info):
         btn.setEnabled(False)
         btn.setText(f"Downloading vixie {latest_ver}...")
         btn.adjustSize()
-        _install_update_async(info, lambda: None)
+        _install_update_async(island, info, lambda: None)
 
     btn.clicked.connect(_start_update)
     apply_capture_rule(btn)
@@ -3396,6 +3408,8 @@ class _VixieSettingsWindow(LiquidWindow):
         avail = getattr(self.island, "_available_update", None)
         if avail:
             self.set_update_available(avail)
+        elif self.upd_btn.isEnabled():
+            self._reset_update_btn()
 
     def _sync_live_ui(self):
         st = self.island.state
@@ -3525,16 +3539,16 @@ class _VixieSettingsWindow(LiquidWindow):
     def _skip_update(self):
         self._update_info = None
         self.island._available_update = None
-        self._blink_timer.stop()
-        self._set_blink(False)
-        self.skip_upd_btn.hide()
-        self.upd_btn.setText("Check for updates")
-        self.upd_btn.setEnabled(True)
+        self._reset_update_btn()
 
     def _on_update_check_finished(self, result):
         """result: an update, None when vixie is current, or a message when something went wrong."""
-        if isinstance(result, dict):
+        if not isinstance(result, str):
             self.island._available_update = result
+            self.island._up_to_date = result is None
+        if result is None:
+            self._update_info = None
+        elif isinstance(result, dict):
             self.set_update_available(result)
             return
         self.upd_btn.setText(result or "You have the newest version")
@@ -3545,8 +3559,18 @@ class _VixieSettingsWindow(LiquidWindow):
         if self._update_info:
             self.set_update_available(self._update_info)
         else:
-            self.upd_btn.setText("Check for updates")
+            self._blink_timer.stop()
+            self._set_blink(False)
+            self.skip_upd_btn.hide()
+            self.upd_btn.setText("vixie is up to date" if self.island._up_to_date else "Check for updates")
+            self.upd_btn.setToolTip("Click to check again" if self.island._up_to_date else "")
             self.upd_btn.setEnabled(True)
+
+    def show_update_state(self):
+        """After the check at the start."""
+        self._update_info = self.island._available_update
+        if self._update_info or self.upd_btn.isEnabled():
+            self._reset_update_btn()
 
     def _on_update_btn_clicked(self):
         self.upd_btn.setEnabled(False)
@@ -3554,7 +3578,7 @@ class _VixieSettingsWindow(LiquidWindow):
             self._blink_timer.stop()
             self._set_blink(False)
             self.upd_btn.setText(f"Downloading v{self._update_info['version']}...")
-            _install_update_async(self._update_info, lambda: self._update_check_done.emit("Update failed, try again"))
+            _install_update_async(self.island, self._update_info, lambda: self._update_check_done.emit("Update failed, try again"))
             return
         self.upd_btn.setText("Checking...")
 
@@ -3663,4 +3687,6 @@ if __name__ == "__main__":
         QTimer.singleShot(700, win.ask_api_key)
     if win.settings.get("check_updates", True) and not IN_STORE:
         QTimer.singleShot(3000, lambda: _check_for_updates_async(win))
+    if not IN_STORE:  # a minute later, so an installer that has just opened vixie is done
+        QTimer.singleShot(60000, lambda: threading.Thread(target=vixie_update.tidy, daemon=True).start())
     app.exec()

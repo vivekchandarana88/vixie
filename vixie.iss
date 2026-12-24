@@ -51,13 +51,25 @@ Filename: "{app}\vixie.exe"; Description: "Launch vixie now"; Flags: nowait post
 Filename: "{app}\vixie.exe"; Flags: nowait; Check: WizardSilent
 
 [Code]
-// A running vixie would keep its files locked and block the new one from starting
+// A running vixie would keep its files locked and block the new one from starting. The mutex says whether
+// one is still open, whatever its program is called.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  Code: Integer;
+  Code, Tries: Integer;
 begin
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM vixie.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Result := '';
+  Tries := 0;
+  while CheckForMutexes('Local\vixie_single_instance_mutex') do
+  begin
+    Tries := Tries + 1;
+    if Tries > 100 then
+    begin
+      Result := 'vixie is still open. Please quit it and start the installation again.';
+      Exit;
+    end;
+    Sleep(200);
+  end;
 end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);

@@ -8,16 +8,19 @@ import ctypes
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import tempfile
+from pathlib import Path
 from urllib.request import Request, urlopen
 
-APP_VERSION = "1.6.5"
+APP_VERSION = "1.6.6"
 REPO = "vivekchandarana88/vixie"
 
 FEED = f"https://raw.githubusercontent.com/{REPO}/main/version.json"
 DOWNLOADS = f"https://github.com/{REPO}/releases/download/"
 ISSUES = f"https://github.com/{REPO}/issues/new"
+FOLDER = "vixie-update-"  # in the temp folder, one for each download
 
 
 def _from_store():
@@ -49,10 +52,10 @@ def check():
 
 
 def install(info):
-    """Download, verify and start the installer. It closes vixie, updates it and opens it again."""
+    """Download, verify and start the installer. vixie then closes, and the installer opens the new one."""
     if not str(info["url"]).startswith(DOWNLOADS):
         raise ValueError("update does not come from vixie's releases")
-    path = os.path.join(tempfile.mkdtemp(prefix="vixie-update-"), "vixie_Setup.exe")
+    path = os.path.join(tempfile.mkdtemp(prefix=FOLDER), "vixie_Setup.exe")
     seen = hashlib.sha256()
     with _open(info["url"], 60) as resp, open(path, "wb") as f:
         while chunk := resp.read(1 << 16):
@@ -62,3 +65,9 @@ def install(info):
         os.remove(path)
         raise ValueError("the downloaded file does not match the published one")
     subprocess.Popen([path, "/SILENT", "/NORESTART"], close_fds=True)
+
+
+def tidy():
+    """Delete the installers of earlier updates. One that is still running is locked and stays."""
+    for folder in Path(tempfile.gettempdir()).glob(FOLDER + "*"):
+        shutil.rmtree(folder, ignore_errors=True)

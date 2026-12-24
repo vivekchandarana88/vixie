@@ -1,5 +1,11 @@
 # What is new
 
+## 1.6.6
+
+- After an update the old vixie always closes, so the new one opens and the update is no longer offered again.
+- Settings says "vixie is up to date" when there is nothing newer.
+- Installers of earlier updates are deleted from your computer.
+
 ## 1.6.5
 
 - The key window says clearly what happens with your voice, and you can take your key back with "Remove key".
