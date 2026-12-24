@@ -57,10 +57,6 @@ Windows Settings → Apps → Installed apps → vixie. The uninstaller asks whe
 
 The look of vixie is written down in [DESIGN.md](DESIGN.md): colours, glass, type, motion, icons and ready web code.
 
-## Code signing policy
-
-vixie is not signed yet. The [code signing policy](CODE_SIGNING.md) says who approves releases and what is signed.
-
 ## Build it yourself
 
 You need Python 3.11 and [Inno Setup](https://jrsoftware.org/isdl.php).
@@ -80,13 +76,6 @@ python -m venv .venv
 | `vixie_music.py` | Beat, tempo and the sound your computer plays |
 | `vixie_ears.py` | Recognises singing and instruments |
 | `vixie_update.py` | Version number and updates |
-
-### Publish a new version
-
-1. Change `APP_VERSION` in `vixie_update.py` and add what is new to `CHANGELOG.md`.
-2. Commit, then push a tag with the same number: `git tag v1.7.0` and `git push origin main v1.7.0`.
-
-GitHub builds the installer, publishes the release and tells every installed vixie about it.
 
 ## Made by
 

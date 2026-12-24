@@ -9,7 +9,6 @@
 !/build.ps1
 !/CHANGELOG.md
 !/dynamic_island.py
-!/CODE_SIGNING.md
 !/DESIGN.md
 !/LICENSE
 !/PRIVACY.md
@@ -27,6 +26,8 @@
 !/store/
 !/vixie_update.py
 
+/store/*
+!/store/make_layout.py
 /fonts/*
 !/fonts/GeistPixel.ttf
 !/fonts/OFL.txt
