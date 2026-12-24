@@ -27,7 +27,7 @@ _CHOSEN = sorted({c for g in GROUPS.values() for c in g})
 
 def _model_path():
     here = os.path.dirname(os.path.abspath(__file__))
-    for base in (getattr(sys, "_MEIPASS", here), here, r"C:\WhisperApp"):
+    for base in (getattr(sys, "_MEIPASS", here), here):
         path = os.path.join(base, "models", "yamnet.npz")
         if os.path.exists(path):
             return path

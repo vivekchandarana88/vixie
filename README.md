@@ -12,7 +12,7 @@
 - **An island that stays out of the way** at the top of your screen, and a panel with your transcript, the raw text and a short history.
 - **A music partner.** When something plays, a pixel robot dances to the beat. It hears whether someone sings and which instrument leads, then picks up the microphone, guitar, drums, keys or DJ desk.
 
-![The robot playing guitar, jumping, drumming and spinning](docs/music-partner.gif)
+![The robot playing guitar, drums, keys and DJ desk, singing and jumping](docs/music-partner.gif)
 
 ## Install
 

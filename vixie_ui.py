@@ -306,11 +306,6 @@ def _paint_robot(p, feet, cell, t, mood="idle", level=0.0, look=(0.0, 0.0), lean
     p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
     kx, ky = 1.0 + 0.13 * squash, 1.0 - 0.17 * squash
     ox, oy = origin.x(), origin.y() - lift * cell
-    back = False
-    if pose is not None:
-        ox += pose.dx * cell
-        turn = math.cos(math.tau * pose.turn)
-        kx, back = kx * max(0.12, abs(turn)), turn < 0
 
     def snap(v):
         return round(v * dpr) / dpr
@@ -349,12 +344,9 @@ def _paint_robot(p, feet, cell, t, mood="idle", level=0.0, look=(0.0, 0.0), lean
         sprite(_ARM_R[::-1] if right else _ARM_R, 13, (4.0 if right else 7.0) - (wag if right else -wag))
 
     for x0, x1, y, c in _BOT_RUNS:
-        block(x0, x1, y, y + 1, _INK["W" if back and c == "K" else c])
+        block(x0, x1, y, y + 1, _INK[c])
     if pose is not None:
         _paint_act(block, pose, t)
-    if back:
-        p.restore()
-        return
     block(2.4, 4.4, 3, 3.7, QColor(92, 94, 104))  # reflection on the visor
 
     # Belly slot doubles as a level meter
@@ -410,7 +402,7 @@ def _paint_robot(p, feet, cell, t, mood="idle", level=0.0, look=(0.0, 0.0), lean
 
 
 INSTRUMENTS = ("drums", "guitar", "keys", "dj", "mic")
-MOVES = ("jump", "sway", "headbang", "spin", "slide", "wave", "robot")
+MOVES = ("jump",)
 _WOOD, _GOLD, _DARK = QColor(214, 150, 84), QColor(255, 198, 64), QColor(44, 46, 54)
 _DESK, _SLEEVE = QColor(84, 88, 102), QColor(168, 173, 186)
 
@@ -565,26 +557,27 @@ class Robot(QAbstractButton):
 
 
 class Stage:
-    """Decides what the robot does to the music and moves it. Every motion comes from the sound:
+    """Decides what the robot does to the music and moves it. Nothing runs on a timer: the music decides.
 
-    which act      a song has one main instrument, the one really heard, and keeps it; short dances in
-                   between, chosen by energy; the microphone only while somebody sings
-    when it moves  the beat clock; single kicks, snares and hats drive hands, sticks and the cymbal
-    how much       energy and loudness, and one clear motion at a time; dances count half time
-                   when the song is fast
-    Without sound there is no motion: it stops, looks at you and waves goodbye.
+    which act      the instrument that leads the song; the microphone as soon as somebody sings; a jump when
+                   the music takes off, and while it is not clear yet who plays
+    when it moves  on the hits that are really heard; the beat clock fills in when they are soft
+    how much       energy and loudness of this very moment
+    Without sound there is no motion: it puts the instrument away and stands still.
     """
-    INSTRUMENT, DANCE, MIC = 24.0, 11.0, 20.0  # seconds each stays on stage
+    HOLD = 1.2    # seconds an act lasts at least, so that a doubtful moment does not flicker
+    BREATH = 2.0  # seconds a singer may pause before the microphone goes away
+    BURST = 4.5   # seconds of jumping when the music takes off
+    POKED = 8.0   # seconds an act chosen by the user stays
 
     def __init__(self):
         self.lift = AppleSpring(0.0, 0.36, 0.48)
         self.squash = AppleSpring(0.0, 0.28, 0.40)
         self.lean = AppleSpring(0.0, 0.34, 0.62)
-        self.slide = AppleSpring(0.0, 0.46, 0.80)
         self.knob = (AppleSpring(0.0, 0.34, 0.18), AppleSpring(0.0, 0.30, 0.18))
         self.pop = AppleSpring(1.0, 0.34, 0.62)
         self.act, self.eyes = "rest", ""
-        self.prop, self.turn, self.dx, self.mouth, self.disc, self.level = 1.0, 0.0, 0.0, 0.0, 0.0, 0.0
+        self.prop, self.mouth, self.disc, self.level = 1.0, 0.0, 0.0, 0.0
         self.cymbal, self.on_cymbal = 0.0, False
         self.lit = []
         self.hands = [[-1.6, 10.0], [14.6, 10.0]]
@@ -593,67 +586,52 @@ class Stage:
         self._key = [1, 6]
         self._seen = None
         self._beat = 0
-        self._poked = self._opening = False
+        self._poked = False
         self._next = None
-        self._recent = []
         self._still = 0.0
-        self._energy = 0.5
-        self._spin = None
+        self._energy = 0.5      # what this song usually has
+        self._burst = 0.0       # seconds of jumping left
+        self._since_burst = 0.0
+        self._drums = 0.0       # how much drumming there was in the last seconds
         self._side = 1
         self._age = 0.0
         self._pose = 0
         self._step = 0          # beats the body dances to
         self._sang = 9.0        # seconds since somebody sang
-        self._mic_rest = 99.0   # seconds since it held the microphone
         self._gate = {}
         self._reach = 0.0
         self._rng = random.Random()
 
     # -- choosing ---------------------------------------------------------------
-    def _choose(self, h, lifted=False):
-        """Called when the current act is over."""
-        if h.singing and self._mic_rest > self.DANCE and not lifted:
-            self.start("mic")
-        elif h.talking:
-            self.start("sway")  # a conversation or podcast, not a concert
-        elif h.lead and not h.singing and not lifted and self.act not in INSTRUMENTS:
-            self.start(h.lead)
-        else:
-            self.start(self._dance(h, lifted))
-
-    def _dance(self, h, lifted):
-        e = max(0.0, min(1.3, h.energy))
-        fit = dict(jump=0.35 + 0.6 * e + 0.2 * h.low, headbang=0.1 + 0.6 * e + 0.5 * h.low, spin=0.45 + 0.4 * e + 0.3 * h.steady,
-                   slide=0.75 + 0.3 * h.steady - 0.25 * e, sway=1.05 - 0.85 * e, wave=0.6 + 0.4 * h.mid + 0.2 * h.high,
-                   robot=0.45 + 0.6 * h.steady + 0.2 * h.high)
-        for name in fit:
-            if name in self._recent:
-                fit[name] -= 0.35 + 0.18 * self._recent.index(name)  # later in the list = more recent
-            fit[name] += self._rng.uniform(0, 0.22) + (0.5 if lifted and name in ("jump", "headbang", "spin") else 0.0)
-        return max(fit, key=fit.get)
+    def _wanted(self, h):
+        """The act that fits this moment."""
+        if h.talking:
+            return "jump"  # a conversation, not a concert: _play keeps its feet on the ground
+        if h.singing or (self.act == "mic" and self._sang < self.BREATH):
+            return "mic"
+        if self._burst > 0.0:
+            return "jump"
+        return h.lead or "jump"
 
     def start(self, act):
         if self.act in INSTRUMENTS and self.prop > 0.15 and act != self.act:
             self._next = act
-            self.pop.set(0.0, 0.24, 1.0)
+            self.pop.set(0.0, 0.18, 1.0)
         else:
             self._begin(act)
 
     def _begin(self, act):
         self._next = None
         self.act = act
-        self._recent = (self._recent + [act])[-4:] if act != "rest" else self._recent
-        self._age, self._poked, self._opening = 0.0, False, False
+        self._age, self._poked = 0.0, False
         self._gate.clear()
-        self._spin = None
         self.pop.snap(0.0)
-        self.pop.set(1.0, 0.36, 0.74)
+        self.pop.set(1.0, 0.28, 0.74)
         self.squash.impulse(-3.0)
 
     def next(self):
         """Poked: show something else."""
-        order = INSTRUMENTS + MOVES
-        self.start(self._rng.choice([a for a in order if a not in self._recent]))
+        self.start(self._rng.choice([a for a in INSTRUMENTS + MOVES if a != self.act]))
         self._poked = True
 
     def _ready(self, what, gap):
@@ -673,21 +651,20 @@ class Stage:
         self.level = ease(self.level, h.level if h.sounding else 0.0, dt, 0.05)
         self.lit = [max(h.bars[i * 3:i * 3 + 4], default=0.0) for i in range(8)] if h.sounding else []
         if h.sounding:
-            if self.act == "rest" or self._still:
-                self._still = 0.0
-                if self.act == "rest":
-                    self._choose(h)
-                    self._opening = self.act in MOVES  # until it has heard enough to know the instrument
+            self._still = 0.0
+            if self.act == "rest":
+                self._begin(self._wanted(h))
+                self._since_burst = self._drums = 0.0
             self._play(h, dt, beat, kick, snare, hat)
         else:
             self._rest(dt)
-        for s in (self.lift, self.squash, self.lean, self.slide, self.pop, *self.knob):
+        for s in (self.lift, self.squash, self.lean, self.pop, *self.knob):
             s.step(dt)
-        self.dx, self.prop = self.slide.value, max(0.0, min(1.15, self.pop.value))
+        self.prop = max(0.0, min(1.15, self.pop.value))
         if self._next is not None and self.prop < 0.10:
-            opening, poked = self._opening, self._poked
+            poked = self._poked
             self._begin(self._next)
-            self._opening, self._poked = opening, poked
+            self._poked = poked
         self.cymbal *= math.exp(-dt / 0.16)
         self._hit = [v * math.exp(-dt / 0.11) for v in self._hit]
         for hand, goal in zip(self.hands, self._goal):
@@ -697,20 +674,13 @@ class Stage:
     def _rest(self, dt):
         self._still += dt
         self.lean.set(0.0)
-        self.slide.set(0.0)
-        self._spin, self.turn = None, 0.0
-        self.mouth, self.eyes = 0.0, ""
+        self.mouth, self.eyes, self._burst = 0.0, "", 0.0
         if self._still > 0.35 and self.act != "rest" and self._next != "rest":
             self.start("rest")  # puts the instrument away
         self._goal = [[-1.6, 10.0], [14.6, 10.0]]
-        if self._still > 0.8:  # goodbye
-            self._goal[1] = [16.0 + 1.3 * math.sin(self._still * 14.0), 3.6]
-            self.eyes = "happy"
 
     def _play(self, h, dt, beat, kick, snare, hat):
-        g = max(0.35, min(1.05, 0.35 + 0.62 * h.energy)) * (0.6 if h.talking else 1.0)
-        rise = h.energy - self._energy
-        self._energy = ease(self._energy, h.energy, dt, 2.5)
+        g = max(0.35, min(1.05, 0.35 + 0.62 * h.energy)) * (0.7 + 0.35 * h.level)
         ahead = min(1.0, h.phase + (time.monotonic() - h.at) / max(0.2, h.period))
         half = h.period < 0.52  # above ~115 beats a minute the body moves on every second beat
         self._sang = 0.0 if h.singing else self._sang + dt
@@ -721,40 +691,37 @@ class Stage:
             if step:
                 self._step += 1
                 self._side = -self._side
-        self._mic_rest = 0.0 if self.act == "mic" else self._mic_rest + dt
-        lifted = rise > 0.6 and self._age > 8.0 and self.act in MOVES
-        over = self._age > (self.MIC if self.act == "mic" else self.INSTRUMENT if self.act in INSTRUMENTS else self.DANCE)
-        if self._poked:  # the user chose this act: let it play
-            over = self._age > self.DANCE
-            lifted = False
-            self._poked = not over
-        elif h.talking and self.act in INSTRUMENTS and self._age > 1.5:
-            over = True
-        elif self._opening and h.lead and not h.talking and self._age > 2.5:
-            over = True
-        elif self.act == "mic":
-            over |= self._sang > 1.5  # the singer paused
-        elif h.singing and self._mic_rest > self.DANCE and self._age > 1.5:
-            over = True  # the singer comes in
-        elif self.act in INSTRUMENTS and h.singing and self._age > 1.5:
-            over = True  # nobody drums over a singer
-        elif self.act in INSTRUMENTS and h.lead and h.lead != self.act and self._age > 6.0 and self._next is None:
-            self.start(h.lead)  # the song changed hands
-        if (over or lifted) and self._next is None:
-            self._choose(h, lifted)
+        # The music takes off: a drop, a chorus, the band coming in
+        self._burst, self._since_burst = max(0.0, self._burst - dt), self._since_burst + dt
+        self._drums = self._drums * math.exp(-dt / 1.5) + (kick > 0)
+        if h.energy - self._energy > 0.42 and self._drums > 1.2 and self._since_burst > 8.0 and self._age > self.HOLD:
+            self._burst, self._since_burst = self.BURST, 0.0
+        self._energy = ease(self._energy, h.energy, dt, 3.0)
+        if self._poked:
+            self._poked = self._age < self.POKED or self._next is not None
+        else:
+            want = self._wanted(h)
+            if self._next is not None:
+                self._next = want  # changed its mind while putting the instrument away
+            elif want != self.act and self._age > self.HOLD:
+                self.start(want)
         if half:
             ahead = (self._beat % 2 + ahead) / 2
         swing = math.sin(math.pi * (self._step + ahead))  # one side per step
         self.eyes = "happy" if self.lift.value > 1.3 else ""
         act = self.act
-        lean, slide = 0.0, 0.0
+        lean = 0.0
         left, right = [-1.6, 9.6], [14.6, 9.6]
         if act in INSTRUMENTS:
-            if step:
+            if (step or kick) and self._ready("bounce", 0.7 * h.period * (2 if half else 1)):
                 self.squash.impulse(6.0 * g)
                 self.lift.impulse(11.0 * g)
                 self.knob[1].impulse(-9.0 * g)
             lean = 0.8 * g * swing
+
+        if kick and not h.talking:  # a nod for every bass drum you hear, whatever the hands do
+            self.squash.impulse(8.0 * g * h.power)
+            self.knob[1].impulse(-7.0 * g * h.power)
 
         if act == "drums":
             if kick and self._ready("left", 0.20):
@@ -794,48 +761,15 @@ class Stage:
             left = [-2.6, 9.0 - 6.5 * min(1.0, self._reach * 1.3)]
             lean = 1.2 * g * swing
         elif act == "jump":
-            if step:
+            if h.talking:
+                g *= 0.4
+            elif (step or (kick and h.power > 0.5)) and self._ready("jump", 0.8 * h.period * (2 if half else 1)):
                 self.lift.impulse(62.0 * g + 28.0 * h.power)
                 self.squash.impulse(-8.0 * g)
             lean = 0.8 * self._side * g
             k = min(1.0, max(0.0, self.lift.value) / 2.5)
             left, right = [-2.4, 8.6 - 6.4 * k], [15.4, 8.6 - 6.4 * k]
-        elif act == "sway":
-            lean = 2.6 * g * swing
-            slide = 0.9 * swing
-            left, right = [-2.0, 9.2 - 0.8 * swing], [15.0, 9.2 + 0.8 * swing]
-        elif act == "headbang":
-            if step:
-                self.squash.impulse(27.0 * g)
-                self.knob[1].impulse(14.0 * g)
-            self.eyes = "squeeze"
-            left, right = [-2.2, 3.4], [15.2, 3.4]
-        elif act == "spin":
-            if step and self._step % 4 == 0:
-                self._spin = 0.0
-                self.lift.impulse(34.0 * g)
-            left, right = [-3.0, 7.0], [16.0, 7.0]
-        elif act == "slide":
-            slide = 4.4 * g * (1 if (self._step // 2) % 2 else -1)
-            lean = 1.2 * (1 if self.slide.value > slide else -1) * min(1.0, abs(self.slide.value - slide))
-            left, right = [-2.0, 8.6], [15.0, 8.6]
-        elif act == "wave":
-            a = math.tau * (self._step % 2 + ahead) / 2
-            left, right = [-3.0, 6.8 + 3.6 * math.sin(a)], [16.0, 6.8 + 3.6 * math.sin(a - 1.9)]
-            lean = 0.8 * math.sin(a - 0.9)
-        elif act == "robot":
-            shapes = (((-2.8, 4.0), (15.8, 10.4)), ((-2.8, 10.4), (15.8, 4.0)), ((-3.2, 7.4), (16.2, 7.4)), ((-1.8, 2.2), (14.8, 2.2)))
-            left, right = (list(q) for q in shapes[self._step % 4])
-            lean = (-1.1, 1.1, 0.0, 0.0)[self._step % 4]
-        if self._spin is not None:
-            self._spin += dt / max(0.7, 1.6 * h.period)
-            self.turn = 0.0 if self._spin >= 1.0 else self._spin * self._spin * (3 - 2 * self._spin)
-            if self._spin >= 1.0:
-                self._spin = None
-        else:
-            self.turn = 0.0
         self.lean.set(max(-3.0, min(3.0, lean)))
-        self.slide.set(slide)
         self._goal = [left, right]
 
     def draw(self, p, feet, cell, t):

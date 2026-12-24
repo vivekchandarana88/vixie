@@ -1,5 +1,12 @@
 # What is new
 
+## 1.6.3
+
+- The robot reacts to the music at once. Before, it finished its move first, so it was often several seconds late.
+- When somebody sings it takes the microphone within about a second, and it puts it away when the singer is done.
+- It nods on every bass drum you hear, and plays softer when the music gets softer.
+- It keeps to six acts: drums, guitar, keys, DJ desk, microphone and jumping.
+
 ## 1.6.2
 
 - A clear privacy policy, also shown while installing.

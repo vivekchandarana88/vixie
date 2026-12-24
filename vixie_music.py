@@ -220,6 +220,7 @@ class _Character:
 
     def reset(self):
         self.sing = self.talk = -4.0
+        self.tune = 0.3  # how much this sounds like music at all
         self.singing = self.talking = False
         self.lead = None
         self.rise = {k: 0.0 for k in USUAL}
@@ -229,25 +230,28 @@ class _Character:
     def hear(self, found, dt):
         dt = min(dt, 1.0)
         log = {k: math.log10(v + 1e-5) for k, v in found.items()}
-        k = 1.0 - math.exp(-dt / (0.9 if log["singing"] > self.sing else 1.6))
+        k = 1.0 - math.exp(-dt / (0.55 if log["singing"] > self.sing else 0.9))
         self.sing += (log["singing"] - self.sing) * k
-        self.singing = self.sing > (-2.15 if self.singing else -1.75)
+        sang, self.singing = self.singing, self.sing > (-2.15 if self.singing else -1.65)
+        if sang and not self.singing:
+            self.lead, self.looks = None, 0  # who plays now that the singer is quiet? Listen afresh
         self.talk += (log["speech"] - self.talk) * (1.0 - math.exp(-dt / 1.2))
-        self.talking = self.talk > -0.8 and found["music"] < 0.3
+        self.tune += (found["music"] - self.tune) * (1.0 - math.exp(-dt / 1.5))
+        self.talking = self.talk > (-1.5 if self.talking else -0.8) and self.tune < (0.5 if self.talking else 0.3)
         if found["music"] < 0.4:
             return  # no music, no instrument
         self.looks += 1
-        pace = max(1.0 / self.looks, 1.0 - math.exp(-dt / 7.0))
+        pace = max(1.0 / self.looks, 1.0 - math.exp(-dt / 3.0))
         for name, usual in USUAL.items():
             self.rise[name] += (log[name] - usual - self.rise[name]) * pace
         best = max(self.rise, key=self.rise.get)
         if self.lead is None:
-            if self.looks >= 4:
+            if self.looks >= 3:
                 self.lead = best
         elif best != self.lead and self.rise[best] > self.rise[self.lead] + 0.45:
             self.rival_time = self.rival_time + dt if best == self.rival else 0.0
             self.rival = best
-            if self.rival_time > 9.0:
+            if self.rival_time > 1.5:
                 self.lead, self.rival_time = best, 0.0
         else:
             self.rival_time = 0.0
@@ -319,7 +323,7 @@ class MusicMind:
             self.level *= math.exp(-dt / 0.08)
             self.low, self.mid, self.high = (v * math.exp(-dt / 0.08) for v in (self.low, self.mid, self.high))
             self.voice *= math.exp(-dt / 0.08)
-            if 1.0 < self.quiet < 1.0 + 2 * dt:
+            if 0.6 < self.quiet < 0.6 + 2 * dt:
                 self.character.reset()  # the next sound may be another song
             self.env = np.append(self.env[1:], 0.0)
             self.deep = np.append(self.deep[1:], 0.0)
@@ -327,7 +331,7 @@ class MusicMind:
             return
         self.loud = max(self.loud * 0.5 ** (dt / 1.5), self.rms, 2e-4)
         self.calm = self._ease(self.calm, self.rms, dt, 9.0 if self.t > 2 else 0.4)
-        self.energy = self._ease(self.energy, min(1.6, self._short_rms() / (self.calm + 1e-6)) - 0.35, dt, 0.5)
+        self.energy = self._ease(self.energy, min(1.6, self._short_rms() / (self.calm + 1e-6)) - 0.35, dt, 0.3)
 
         # Columns: true loudness of 26 slices from bass to treble. One shared scale keeps their
         # differences; a small push for sudden changes makes every column answer to its own notes.
@@ -521,7 +525,7 @@ class MusicEar:
             self._ears = threading.Thread(target=self._recognise, daemon=True)
             self._ears.start()
 
-    LOOK = 0.32  # seconds between looks of the recogniser
+    LOOK = 0.25  # seconds between looks of the recogniser
 
     def _recognise(self):
         """Runs beside the listening thread, so its 10 ms never disturb the beat."""
