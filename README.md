@@ -18,9 +18,14 @@
 
 1. Download `vixie_Setup` from the [latest release](https://github.com/vivekchandarana88/vixie/releases/latest) and open it. Windows 10 or 11, 64-bit.
 2. Windows may say "Windows protected your PC", because vixie is new and not signed. Choose **More info**, then **Run anyway**.
-3. vixie asks for a Gemini API key. You can create one for free at [aistudio.google.com](https://aistudio.google.com/api-keys).
+   If it says **"Smart App Control blocked an app"** instead, see [below](#smart-app-control).
+3. vixie asks for a Gemini API key. Its button opens [Google AI Studio](https://aistudio.google.com/api-keys), where you can create one for free.
 
 vixie tells you when a new version is out. **Settings → Check for updates** installs it.
+
+### Smart App Control
+
+Some Windows 11 computers only run apps from publishers that Microsoft already knows. vixie is not signed yet, so it is blocked there, and Windows [has no way to allow a single app](https://support.microsoft.com/kb/5008908). You can wait for a signed version, or turn Smart App Control off for the whole computer in **Windows Security → App & browser control**. That lowers the protection against every unknown app, not only for vixie, so please do it only if you are comfortable with that.
 
 ## Shortcuts
 

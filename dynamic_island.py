@@ -5,6 +5,7 @@ import time
 import wave
 import math
 import queue
+import sys
 import ctypes
 import ctypes.wintypes
 import threading
@@ -17,9 +18,9 @@ import pyperclip
 import vixie_update
 from vixie_update import APP_VERSION
 
-from PyQt6.QtCore import QEasingCurve, Qt, QTimer, QRectF, QPoint, QPointF, QVariantAnimation
+from PyQt6.QtCore import QEasingCurve, Qt, QTimer, QRectF, QPoint, QPointF, QUrl, QVariantAnimation
 from PyQt6.QtGui import (
-    QPixmap,    QPainter, QColor, QPen, QFontMetricsF, QCursor, QAction,
+    QDesktopServices, QPixmap,    QPainter, QColor, QPen, QFontMetricsF, QCursor, QAction,
 )
 from PyQt6.QtWidgets import QApplication, QWidget, QMenu, QToolTip
 
@@ -370,27 +371,8 @@ class GeminiClient:
 
 
 def prompt_api_key_dialog(parent=None):
-    from PyQt6.QtWidgets import QInputDialog, QLineEdit
-    dlg = QInputDialog(parent)
-    dlg.setWindowTitle("vixie setup")
-    dlg.setLabelText("Paste your free Gemini API key\n(from aistudio.google.com/api-keys)")
-    dlg.setTextEchoMode(QLineEdit.EchoMode.Password)
-    dlg.setFont(pixel_font(14))
-    dlg.setStyleSheet("""
-        QInputDialog { background: #0A0A0C; }
-        QLabel { color: #F5F5F5; }
-        QLineEdit { background: #1A1A1D; color: #FFFFFF; border: 1px solid #4A4A50; border-radius: 17px;
-                    padding: 8px 14px; min-width: 320px; }
-        QPushButton { background: #1A1A1D; color: #FFFFFF; border: 1px solid #4A4A50; border-radius: 16px; padding: 8px 20px; }
-        QPushButton:hover, QPushButton:focus { background: #FFFFFF; color: #0A0A0C; }
-    """)
-    apply_capture_rule(dlg)
-    ok = bool(dlg.exec())
-    text = dlg.textValue()
-    if ok and text.strip():
-        save_gemini_api_key(text.strip())
-        return text.strip()
-    return ""
+    """Ask for the Gemini key in vixie's own window. Returns the new key, or "" when nothing changed."""
+    return _ApiKeyDialog(parent).exec()
 
 
 def send_ctrl_v():
@@ -697,7 +679,7 @@ class LiquidGlassIsland(QWidget):
         self.menu.addAction(self._music_act)
         self._name_menu_acts()
         key_act = QAction("Change API key", self)
-        key_act.triggered.connect(lambda: (prompt_api_key_dialog(self), self._init_gemini()))
+        key_act.triggered.connect(self.ask_api_key)
         self.menu.addAction(key_act)
         q_act = QAction("Quit", self)
         q_act.triggered.connect(self.quit_app)
@@ -798,6 +780,13 @@ class LiquidGlassIsland(QWidget):
         self._settings_win.appear()
         self._settings_win.raise_()
         self._settings_win.activateWindow()
+
+    def ask_api_key(self):
+        panel = self._settings_win if self._settings_win is not None and self._settings_win.isVisible() else None
+        if prompt_api_key_dialog(panel):
+            self._init_gemini()
+            if self._settings_win is not None:
+                self._settings_win._sync_live_ui()
 
     def _init_tray(self):
         try:
@@ -2258,6 +2247,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout as _QHBoxLayout,
     QLabel as _QLabel,
     QSystemTrayIcon as _QSystemTrayIcon,
+    QLineEdit as _QLineEdit,
     QTextEdit as _QTextEdit,
     QGraphicsOpacityEffect as _QGraphicsOpacityEffect,
 )
@@ -2590,6 +2580,204 @@ class _CloseConfirmDialog(LiquidWindow):
         return self._ok
 
 
+class _ApiKeyDialog(LiquidWindow):
+    """First-run window: open the key page, paste the key, and see at once whether it works."""
+    CORNER = 38
+    KEY_PAGE = "https://aistudio.google.com/api-keys"
+    _checked = _pyqtSignal(str)  # "" = the key works, otherwise what is wrong
+
+    def __init__(self, parent=None):
+        super().__init__(parent if isinstance(parent, LiquidWindow) else None)
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog | Qt.WindowType.WindowStaysOnTopHint)
+        self.setWindowModality(Qt.WindowModality.ApplicationModal)
+        self.setWindowTitle("Connect vixie to Gemini")
+        self.init_liquid(452, 304, 304)
+        self._loop, self._key, self._unchecked = None, "", None
+        self._leaving = False
+        has_key = bool(load_gemini_api_key())
+
+        lay = _QVBoxLayout(self.card)
+        lay.setContentsMargins(ui(24), ui(20), ui(24), ui(20))
+        lay.setSpacing(ui(12))
+        head = _QHBoxLayout()
+        head.addSpacing(ui(62))  # the robot stands here
+        names = _QVBoxLayout()
+        names.setSpacing(ui(2))
+        names.addStretch(1)
+        names.addWidget(_label("Change your Gemini key" if has_key else "Hi, I am vixie", 22))
+        names.addWidget(_label("I need a key to turn your voice into text. It is free.", 13, 200))
+        names.addStretch(1)
+        head.addLayout(names, 1)
+        lay.addLayout(head)
+
+        get = self.add_control(PixelButton("1. Get a free key from Google", "open", height=44, px=14, icon_pitch=1.8))
+        get.setToolTip(self.KEY_PAGE)
+        get.clicked.connect(self._open_page)
+        lay.addWidget(get)
+
+        deck = self.add_control(GlassDeck(corner=24))
+        row = _QHBoxLayout(deck)
+        row.setContentsMargins(ui(16), ui(8), ui(8), ui(8))
+        row.setSpacing(ui(6))
+        self.edit = _QLineEdit()
+        self.edit.setFont(pixel_font(14, True))
+        self.edit.setEchoMode(_QLineEdit.EchoMode.Password)
+        self.edit.setPlaceholderText("2. Paste the key here")
+        self.edit.setAccessibleName("Gemini API key")
+        self.edit.setFrame(False)
+        self.edit.setStyleSheet("""QLineEdit { background: transparent; border: none; color: rgba(255, 255, 255, 240);
+            placeholder-text-color: rgba(255, 255, 255, 175);
+            selection-background-color: rgba(255, 255, 255, 235); selection-color: #0A0A0C; }""")
+        self.edit.textChanged.connect(self._typed)
+        self.edit.returnPressed.connect(self._save)
+        row.addWidget(self.edit, 1)
+        self.show_btn = self.add_control(PixelButton("", "eye", height=34, icon_pitch=1.6))
+        self.show_btn.setToolTip("Show or hide the key")
+        self.show_btn.setAccessibleName("Show or hide the key")
+        self.show_btn.clicked.connect(self._toggle_view)
+        row.addWidget(self.show_btn)
+        paste = self.add_control(PixelButton("Paste", height=34))
+        paste.clicked.connect(self._paste)
+        row.addWidget(paste)
+        lay.addWidget(deck)
+
+        self.note = _label("The key stays on this computer.", 12, 185)
+        self.note.setWordWrap(True)
+        lay.addWidget(self.note)
+        lay.addStretch(1)
+        bottom = _QHBoxLayout()
+        bottom.setSpacing(ui(8))
+        bottom.addStretch(1)
+        later = self.add_control(PixelButton("Cancel" if has_key else "Later", height=38))
+        later.clicked.connect(lambda: self._finish(""))
+        bottom.addWidget(later)
+        self.save_btn = self.add_control(PixelButton("Connect", height=38, pad=22))
+        self.save_btn.clicked.connect(self._save)
+        bottom.addWidget(self.save_btn)
+        lay.addLayout(bottom)
+
+        self.buddy = self.add_control(Robot(self.card, 58))
+        c = self.buddy.cell
+        self.buddy.move(round(ui(24) - 3 * c), round(ui(20) + 18 * c) - self.buddy.height())
+        self.buddy.raise_()
+        self._checked.connect(self._on_checked)
+        self._typed()
+
+    def on_frame(self, dt):
+        self.buddy.drive(self.vel, self.held, dt)
+        return False
+
+    # -- actions ------------------------------------------------------------------
+    def _open_page(self):
+        QDesktopServices.openUrl(QUrl(self.KEY_PAGE))
+        self._say("Sign in there, choose Create API key, copy it and come back.")
+
+    def _paste(self):
+        self.edit.setText("".join((QApplication.clipboard().text() or "").split())[:200])
+        self.edit.setFocus()
+
+    def _toggle_view(self):
+        hidden = self.edit.echoMode() == _QLineEdit.EchoMode.Password
+        self.edit.setEchoMode(_QLineEdit.EchoMode.Normal if hidden else _QLineEdit.EchoMode.Password)
+
+    def _say(self, text, color="rgba(255, 255, 255, 200)"):
+        self.note.setText(text)
+        self.note.setStyleSheet(f"color: {color}; background: transparent;")
+
+    def _typed(self, *_a):
+        ready = bool(self.edit.text().strip())
+        self._unchecked = None
+        self.save_btn.setEnabled(ready)
+        self.save_btn.inverted = ready
+        self.save_btn.setText("Connect")
+        self.save_btn.update()
+
+    def _save(self):
+        key = self.edit.text().strip()
+        if not key or not self.save_btn.isEnabled():
+            return
+        if key == self._unchecked:  # offline, and the user wants it anyway
+            save_gemini_api_key(key)
+            self._finish(key)
+            return
+        self.save_btn.setEnabled(False)
+        self.save_btn.inverted = False
+        self.save_btn.setText("Checking...")
+        self.buddy.mood = "think"
+        self._key = key
+
+        def _worker():
+            try:
+                GeminiClient(key).generate(GEMINI_MODEL, "ok")
+                problem = ""
+            except RuntimeError as e:  # Google answered
+                bad = any(w in str(e).lower() for w in ("api key", "api_key", "permission", "http 401", "http 403"))
+                problem = "Google does not know this key. Copy it again and paste it here." if bad else ""
+            except Exception:
+                problem = "offline"
+            try:
+                self._checked.emit(problem)
+            except RuntimeError:
+                pass  # the window was closed meanwhile
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_checked(self, problem):
+        self.buddy.mood = "idle"
+        if self._leaving:
+            return  # cancelled while checking: keep the old key
+        if self.edit.text().strip() != self._key:
+            return self._typed()
+        if not problem:
+            save_gemini_api_key(self._key)
+            self._say("Connected. Press Esc twice, then Space, and speak.", "rgb(90, 230, 130)")
+            self.edit.setReadOnly(True)
+            self.save_btn.setText("Connected")
+            self.buddy.hop(1.6)
+            QTimer.singleShot(1300, lambda: self._finish(self._key))
+            return
+        self._typed()
+        if problem == "offline":
+            self._unchecked = self._key
+            self.save_btn.setText("Save anyway")
+            problem = "No internet, so I could not check the key."
+        self._say(problem, "rgb(255, 170, 150)")
+
+    def _finish(self, key):
+        if self._leaving:
+            return
+        self._leaving = True
+        self._result = key
+        self.vanish(lambda: self._loop.quit() if self._loop is not None else None)
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key.Key_Escape:
+            self._finish("")
+
+    def closeEvent(self, e):
+        e.ignore()
+        self._finish("")
+
+    def exec(self):
+        from PyQt6.QtCore import QEventLoop
+        self._result = ""
+        owner = self.parentWidget()
+        if owner is not None and owner.isVisible():
+            centre = QPoint(owner.x() + owner.width() // 2, round(owner.y() + ui(owner.MARGIN + owner.h_sp.value / 2)))
+        else:
+            centre = QApplication.primaryScreen().availableGeometry().center()
+        self.move(centre.x() - self.width() // 2, centre.y() - self.height() // 2)
+        self._loop = QEventLoop()
+        self.show()
+        self.activateWindow()
+        self.edit.setFocus()
+        self._loop.exec()
+        self._loop = None
+        self.deleteLater()
+        return self._result
+
+
 class _VixieSettingsWindow(LiquidWindow):
     _update_check_done = _pyqtSignal(object)
 
@@ -2896,7 +3084,7 @@ class _VixieSettingsWindow(LiquidWindow):
         row = _QHBoxLayout()
         row.setSpacing(ui(8))
         api = self.add_control(PixelButton("API key", "key", height=40))
-        api.clicked.connect(lambda: (prompt_api_key_dialog(self), self.island._init_gemini(), self._sync_live_ui()))
+        api.clicked.connect(self.island.ask_api_key)
         row.addWidget(api, 1)
         d.addLayout(row)
         v.addWidget(deck)
@@ -3385,18 +3573,32 @@ class _HistoryHeader(PixelButton):
         p.drawText(QPointF(width - 48 - fm.horizontalAdvance(txt), cy + fm.capHeight() / 2), txt)
 
 
+def _note_error(kind, value, trace):
+    """An error behind one button must not close the whole app: write it down and go on."""
+    import traceback
+    text = "".join(traceback.format_exception(kind, value, trace))
+    print(text)
+    try:
+        path = VIXIE_SETTINGS_PATH.with_name("error.log")
+        old = path.read_text(encoding="utf-8")[-20000:] if path.exists() else ""
+        path.write_text(f"{old}\n{time.strftime('%Y-%m-%d %H:%M:%S')} vixie {APP_VERSION}\n{text}", encoding="utf-8")
+    except OSError:
+        pass
+
+
 if __name__ == "__main__":
     kernel32.CreateEventW.restype = ctypes.wintypes.HANDLE
     _show_event = kernel32.CreateEventW(None, False, False, "Local\\vixie_show_panel")
     _vixie_mutex = _ensure_single_instance()
     if _vixie_mutex is None:
-        import sys
+
         user32.AllowSetForegroundWindow(-1)
         kernel32.SetEvent(ctypes.wintypes.HANDLE(_show_event))  # the vixie already running opens its panel
         sys.exit(0)
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     # An identity of its own: the taskbar then shows vixie's current icon instead of a remembered one
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("vixie.dictation")
+    sys.excepthook = _note_error
     app = QApplication([])
     app.setApplicationName('vixie')
     app._vixie_show_event = _show_event
@@ -3405,11 +3607,11 @@ if __name__ == "__main__":
     QToolTip.setFont(pixel_font(12))
     app.setWindowIcon(_get_app_icon())
     app.setQuitOnLastWindowClosed(False)
-    if not load_gemini_api_key():
-        prompt_api_key_dialog()
     win = LiquidGlassIsland()
     app._vixie_island = win
     QTimer.singleShot(150, _show_startup_toast)
     QTimer.singleShot(30, win.open_settings)
+    if not load_gemini_api_key():
+        QTimer.singleShot(700, win.ask_api_key)
     QTimer.singleShot(3000, lambda: _check_for_updates_async(win))
     app.exec()

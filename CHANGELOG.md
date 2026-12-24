@@ -1,5 +1,10 @@
 # What is new
 
+## 1.6.1
+
+- The window that asks for your Gemini key is now part of vixie: a button opens Google's key page, another pastes the key, and vixie checks at once whether it works.
+- A small error no longer closes the app.
+
 ## 1.6.0
 
 - First public release.
