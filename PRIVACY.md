@@ -9,9 +9,11 @@ What leaves your computer
    speech into clean text. Google's terms and privacy policy apply: https://ai.google.dev/gemini-api/terms
    Without an API key nothing is sent. With a key, vixie also sends the word "ok" to Gemini when you connect
    the key and each time it starts, to check the key and to be ready faster.
+   You can end this at any time: Settings > API key > Remove key.
 2. The update check. When vixie starts, it reads one small file from GitHub to see whether there is a newer
    version. No information about you is added to the request; like every website, GitHub sees your internet
-   address. You can turn this off in Settings > Updates.
+   address. You can turn this off in Settings > Updates. The version from the Microsoft Store does not do
+   this check, because the Store keeps it up to date.
 
 What stays on your computer
 
@@ -26,6 +28,6 @@ What stays on your computer
 Removing vixie
 
 Uninstall it in Windows Settings > Apps > Installed apps. The uninstaller asks whether to delete your
-settings and API key as well.
+settings and API key as well. The Microsoft Store version removes its settings and key by itself.
 
 Questions: https://github.com/vivekchandarana88/vixie/issues

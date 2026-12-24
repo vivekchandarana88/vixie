@@ -1,0 +1,69 @@
+# Builds the Microsoft Store package of vixie, installs it here as a test and offers it as a download.
+# Start it by hand: Actions > Store package > Run workflow. It publishes nothing.
+name: Store package
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - run: pip install -r requirements.txt pillow
+
+      - name: Build vixie.exe
+        shell: pwsh
+        run: ./build.ps1 -Step App
+
+      - name: Make the package
+        shell: pwsh
+        env:
+          STORE_NAME: ${{ vars.STORE_NAME }}
+          STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER }}
+          STORE_PUBLISHER_NAME: ${{ vars.STORE_PUBLISHER_NAME }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\makeappx.exe" | Sort-Object { [version] $_.Directory.Parent.Name } | Select-Object -Last 1 -ExpandProperty DirectoryName
+          python store/make_layout.py release/vixie build/store
+          if ($LASTEXITCODE) { throw 'layout failed' }
+          & "$sdk\makepri.exe" createconfig /cf build\priconfig.xml /dq en-US /pv 10.0.0 /o
+          & "$sdk\makepri.exe" new /pr build\store /cf build\priconfig.xml /mn build\store\AppxManifest.xml /of build\store\resources.pri /o
+          if ($LASTEXITCODE) { throw 'makepri failed' }
+          $version = python -c "import vixie_update; print(vixie_update.APP_VERSION)"
+          & "$sdk\makeappx.exe" pack /d build\store /p "build\vixie_$version.msix" /o
+          if ($LASTEXITCODE) { throw 'makeappx failed' }
+
+      - name: Install it here and start it
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
+          New-Item $key -Force | Out-Null
+          Set-ItemProperty $key AllowDevelopmentWithoutDevLicense 1 -Type DWord
+          Add-AppxPackage -Register build\store\AppxManifest.xml
+          $app = Get-AppxPackage | Where-Object InstallLocation -like '*build\store*'
+          "Installed: $($app.PackageFullName)"
+          Start-Process "shell:AppsFolder\$($app.PackageFamilyName)!vixie"
+          Start-Sleep 20
+          $run = Get-Process vixie -ErrorAction SilentlyContinue
+          Get-ChildItem "$env:LOCALAPPDATA\Packages\$($app.PackageFamilyName)" -Recurse -File -ErrorAction SilentlyContinue | Select-Object FullName, Length | Format-Table -Auto | Out-String -Width 220
+          Get-ChildItem "$env:LOCALAPPDATA\Packages\$($app.PackageFamilyName)" -Recurse -Filter error.log -ErrorAction SilentlyContinue | Get-Content
+          Get-Content "$env:APPDATA\vixie\error.log" -ErrorAction SilentlyContinue
+          if (-not $run) { throw 'vixie did not stay open' }
+          "Running for 20 seconds, $([math]::Round($run.WorkingSet64 / 1MB)) MB"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: store-package
+          path: build/vixie_*.msix
+          if-no-files-found: error

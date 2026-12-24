@@ -16,7 +16,7 @@ import sounddevice as sd
 import pyperclip
 
 import vixie_update
-from vixie_update import APP_VERSION
+from vixie_update import APP_VERSION, IN_STORE, ISSUES
 
 from PyQt6.QtCore import QEasingCurve, Qt, QTimer, QRectF, QPoint, QPointF, QUrl, QVariantAnimation
 from PyQt6.QtGui import (
@@ -275,6 +275,10 @@ def save_gemini_api_key(key_str):
     os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
     with open(CONFIG_PATH, "w", encoding="utf-8") as f:
         json.dump({"GEMINI_API_KEY": key_str.strip()}, f, indent=2)
+
+def remove_gemini_api_key():
+    if os.path.exists(CONFIG_PATH):
+        os.remove(CONFIG_PATH)
 
 def _get_app_icon():
     import sys
@@ -783,8 +787,12 @@ class LiquidGlassIsland(QWidget):
 
     def ask_api_key(self):
         panel = self._settings_win if self._settings_win is not None and self._settings_win.isVisible() else None
-        if prompt_api_key_dialog(panel):
-            self._init_gemini()
+        answer = prompt_api_key_dialog(panel)
+        if answer:
+            if answer == _ApiKeyDialog.REMOVED:
+                self.gemini_client = None
+            else:
+                self._init_gemini()
             if self._settings_win is not None:
                 self._settings_win._sync_live_ui()
 
@@ -2586,6 +2594,7 @@ class _ApiKeyDialog(LiquidWindow):
     """First-run window: open the key page, paste the key, and see at once whether it works."""
     CORNER = 38
     KEY_PAGE = "https://aistudio.google.com/api-keys"
+    REMOVED = "removed"  # exec() answers this when the user took the key back
     _checked = _pyqtSignal(str)  # "" = the key works, otherwise what is wrong
 
     def __init__(self, parent=None):
@@ -2594,7 +2603,7 @@ class _ApiKeyDialog(LiquidWindow):
             Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog | Qt.WindowType.WindowStaysOnTopHint)
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
         self.setWindowTitle("Connect vixie to Gemini")
-        self.init_liquid(452, 304, 304)
+        self.init_liquid(452, 322, 322)
         self._loop, self._key, self._unchecked = None, "", None
         self._leaving = False
         has_key = bool(load_gemini_api_key())
@@ -2644,12 +2653,17 @@ class _ApiKeyDialog(LiquidWindow):
         row.addWidget(paste)
         lay.addWidget(deck)
 
-        self.note = _label("The key stays on this computer.", 12, 185)
+        self.note = _label("With this key your voice is sent to Google's Gemini, only to write your text. "
+                           "The key stays on this computer.", 12, 200)
         self.note.setWordWrap(True)
         lay.addWidget(self.note)
         lay.addStretch(1)
         bottom = _QHBoxLayout()
         bottom.setSpacing(ui(8))
+        if has_key:  # taking the key back also ends the permission to send the voice
+            remove = self.add_control(PixelButton("Remove key", "trash", height=38, icon_pitch=1.6, color=QColor(255, 158, 150)))
+            remove.clicked.connect(self._remove)
+            bottom.addWidget(remove)
         bottom.addStretch(1)
         later = self.add_control(PixelButton("Cancel" if has_key else "Later", height=38))
         later.clicked.connect(lambda: self._finish(""))
@@ -2674,6 +2688,10 @@ class _ApiKeyDialog(LiquidWindow):
     def _open_page(self):
         QDesktopServices.openUrl(QUrl(self.KEY_PAGE))
         self._say("Sign in there, choose Create API key, copy it and come back.")
+
+    def _remove(self):
+        remove_gemini_api_key()
+        self._finish(self.REMOVED)
 
     def _paste(self):
         self.edit.setText("".join((QApplication.clipboard().text() or "").split())[:200])
@@ -3108,16 +3126,24 @@ class _VixieSettingsWindow(LiquidWindow):
         head.addWidget(_label(f"v{APP_VERSION}", 13, 185))
         d.addLayout(head)
         row = _QHBoxLayout()
+        auto_label = _label("The Microsoft Store keeps vixie up to date" if IN_STORE else "Check when vixie starts")
         self.auto_upd_toggle = self.add_control(PixelToggle())
         self.auto_upd_toggle.setAccessibleName("Check when vixie starts")
         self.auto_upd_toggle.toggled.connect(self._on_auto_update_toggled)
-        row.addWidget(_label("Check when vixie starts"), 1)
+        row.addWidget(auto_label, 1)
         row.addWidget(self.auto_upd_toggle)
         d.addLayout(row)
         row = _QHBoxLayout()
         row.setSpacing(ui(8))
         self.upd_btn = self.add_control(PixelButton("Check for updates", "refresh", height=40))
         self.upd_btn.clicked.connect(self._on_update_btn_clicked)
+        if IN_STORE:
+            self.auto_upd_toggle.hide()
+            self.upd_btn.hide()
+            start = self.add_control(PixelButton("Start with Windows", "power", height=40))
+            start.setToolTip("Opens the list of startup apps, where you can switch vixie on")
+            start.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("ms-settings:startupapps")))
+            row.addWidget(start, 1)
         self.skip_upd_btn = self.add_control(PixelButton("", "close", height=40))
         self.skip_upd_btn.setToolTip("Skip this update")
         self.skip_upd_btn.setAccessibleName("Skip this update")
@@ -3128,9 +3154,16 @@ class _VixieSettingsWindow(LiquidWindow):
         d.addLayout(row)
         v.addWidget(deck)
 
+        row = _QHBoxLayout()
+        row.setSpacing(ui(8))
+        report = self.add_control(PixelButton("Report a problem", "open", height=44))
+        report.setToolTip("Tell us about a mistake or an unsuitable text")
+        report.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(ISSUES)))
+        row.addWidget(report, 1)
         quit_btn = self.add_control(PixelButton("Quit vixie", "power", height=44, color=QColor(255, 158, 150)))
         quit_btn.clicked.connect(self._quit_directly)
-        v.addWidget(quit_btn)
+        row.addWidget(quit_btn, 1)
+        v.addLayout(row)
         return page
 
     def _hotkey_row(self, lay, text, options):
@@ -3611,7 +3644,8 @@ if __name__ == "__main__":
         sys.exit(0)
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     # An identity of its own: the taskbar then shows vixie's current icon instead of a remembered one
-    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("vixie.dictation")
+    if not IN_STORE:  # a Store app already has one
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("vixie.dictation")
     sys.excepthook = _note_error
     app = QApplication([])
     app.setApplicationName('vixie')
@@ -3627,6 +3661,6 @@ if __name__ == "__main__":
     QTimer.singleShot(30, win.open_settings)
     if not load_gemini_api_key():
         QTimer.singleShot(700, win.ask_api_key)
-    if win.settings.get("check_updates", True):
+    if win.settings.get("check_updates", True) and not IN_STORE:
         QTimer.singleShot(3000, lambda: _check_for_updates_async(win))
     app.exec()

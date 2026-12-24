@@ -1,10 +1,8 @@
 # Code signing policy
 
-**Status: vixie is not signed yet.** It is being prepared for free code signing by SignPath.io, with a certificate by SignPath Foundation. Until a release says that it is signed, Windows cannot verify its publisher.
+**Status: vixie is not signed yet.** Windows cannot verify its publisher, so it may warn you or block the installer. Every download can be checked against the SHA-256 fingerprint in [version.json](version.json). vixie does this by itself before it installs an update.
 
-Once vixie is accepted, this applies to every release:
-
-> Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
+The rules below apply to every signed release, once there is one.
 
 ## Who does what
 

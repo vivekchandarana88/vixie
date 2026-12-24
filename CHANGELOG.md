@@ -1,5 +1,11 @@
 # What is new
 
+## 1.6.5
+
+- The key window says clearly what happens with your voice, and you can take your key back with "Remove key".
+- "Report a problem" in Settings.
+- Ready for the Microsoft Store.
+
 ## 1.6.4
 
 - The robot keeps one steady beat: every stroke, step and jump lands on it, also when a band speeds up or slows down.

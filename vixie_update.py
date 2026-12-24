@@ -4,6 +4,7 @@ The repository holds version.json: {"version": "1.6.0", "url": "https://github.c
 "sha256": "..."}. An installer is only started when it comes from this repository's releases and its
 fingerprint matches, so a broken or swapped download is never run.
 """
+import ctypes
 import hashlib
 import json
 import os
@@ -11,11 +12,21 @@ import subprocess
 import tempfile
 from urllib.request import Request, urlopen
 
-APP_VERSION = "1.6.4"
+APP_VERSION = "1.6.5"
 REPO = "vivekchandarana88/vixie"
 
 FEED = f"https://raw.githubusercontent.com/{REPO}/main/version.json"
 DOWNLOADS = f"https://github.com/{REPO}/releases/download/"
+ISSUES = f"https://github.com/{REPO}/issues/new"
+
+
+def _from_store():
+    """True inside a Microsoft Store package. The Store then does the updates."""
+    size = ctypes.c_uint32(0)
+    return ctypes.windll.kernel32.GetCurrentPackageFullName(ctypes.byref(size), None) != 15700  # no package
+
+
+IN_STORE = _from_store()
 
 
 def number(version):

@@ -54,7 +54,7 @@ def load_pixel_font():
     """Register Geist Pixel. Looks next to the app, then inside a PyInstaller bundle."""
     global _family
     here = os.path.dirname(os.path.abspath(__file__))
-    for base in (here, getattr(sys, "_MEIPASS", here), r"C:\WhisperApp"):
+    for base in (here, getattr(sys, "_MEIPASS", here)):
         path = os.path.join(base, "fonts", "GeistPixel.ttf")
         if os.path.exists(path):
             fams = QFontDatabase.applicationFontFamilies(QFontDatabase.addApplicationFont(path))

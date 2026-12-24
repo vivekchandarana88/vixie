@@ -59,7 +59,7 @@ The look of vixie is written down in [DESIGN.md](DESIGN.md): colours, glass, typ
 
 ## Code signing policy
 
-vixie is not signed yet. It is being prepared for free signing by SignPath.io, with a certificate by SignPath Foundation. The [code signing policy](CODE_SIGNING.md) says who approves releases and what is signed.
+vixie is not signed yet. The [code signing policy](CODE_SIGNING.md) says who approves releases and what is signed.
 
 ## Build it yourself
 
