@@ -53,6 +53,10 @@ The full [privacy policy](PRIVACY.md) is short.
 
 Windows Settings → Apps → Installed apps → vixie. The uninstaller asks whether to delete your settings and key too.
 
+## Design
+
+The look of vixie is written down in [DESIGN.md](DESIGN.md): colours, glass, type, motion, icons and ready web code.
+
 ## Code signing policy
 
 vixie is not signed yet. It is being prepared for free signing by SignPath.io, with a certificate by SignPath Foundation. The [code signing policy](CODE_SIGNING.md) says who approves releases and what is signed.
