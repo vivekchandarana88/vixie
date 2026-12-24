@@ -1,5 +1,11 @@
 # What is new
 
+## 1.6.4
+
+- The robot keeps one steady beat: every stroke, step and jump lands on it, also when a band speeds up or slows down.
+- It takes the microphone for rough rock voices too, and keeps its instrument instead of changing for a moment.
+- It waves hello when music starts and goodbye when it ends again.
+
 ## 1.6.3
 
 - The robot reacts to the music at once. Before, it finished its move first, so it was often several seconds late.

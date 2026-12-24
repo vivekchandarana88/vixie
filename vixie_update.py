@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 from urllib.request import Request, urlopen
 
-APP_VERSION = "1.6.3"
+APP_VERSION = "1.6.4"
 REPO = "vivekchandarana88/vixie"
 
 FEED = f"https://raw.githubusercontent.com/{REPO}/main/version.json"

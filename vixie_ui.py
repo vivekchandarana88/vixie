@@ -557,17 +557,15 @@ class Robot(QAbstractButton):
 
 
 class Stage:
-    """Decides what the robot does to the music and moves it. Nothing runs on a timer: the music decides.
+    """The dancing robot. Two simple rules:
 
-    which act      the instrument that leads the song; the microphone as soon as somebody sings; a jump when
-                   the music takes off, and while it is not clear yet who plays
-    when it moves  on the hits that are really heard; the beat clock fills in when they are soft
-    how much       energy and loudness of this very moment
-    Without sound there is no motion: it puts the instrument away and stands still.
+    what it plays   is what the recogniser hears: a singer, guitar, drums, keys or electronic music
+    when it moves   is the steady beat: every stroke, step and jump lands on it, the bass drum left, the snare right
+    It waves hello when music starts and goodbye when it ends, and stands still in silence.
     """
-    HOLD = 1.2    # seconds an act lasts at least, so that a doubtful moment does not flicker
-    BREATH = 2.0  # seconds a singer may pause before the microphone goes away
-    BURST = 4.5   # seconds of jumping when the music takes off
+    HOLD = 2.0    # seconds an act lasts at least
+    BREATH = 3.0  # seconds a singer may pause before the microphone goes away
+    HELLO = 1.3   # seconds of waving
     POKED = 8.0   # seconds an act chosen by the user stays
 
     def __init__(self):
@@ -582,23 +580,16 @@ class Stage:
         self.lit = []
         self.hands = [[-1.6, 10.0], [14.6, 10.0]]
         self._goal = [[-1.6, 10.0], [14.6, 10.0]]
-        self._hit = [0.0, 0.0]
         self._key = [1, 6]
-        self._seen = None
         self._beat = 0
+        self._grip = 0.3        # how much it trusts the beat
         self._poked = False
         self._next = None
         self._still = 0.0
-        self._energy = 0.5      # what this song usually has
-        self._burst = 0.0       # seconds of jumping left
-        self._since_burst = 0.0
-        self._drums = 0.0       # how much drumming there was in the last seconds
-        self._side = 1
+        self._hello = 0.0       # seconds of waving left
+        self._away = 99.0       # seconds without music before now
         self._age = 0.0
-        self._pose = 0
-        self._step = 0          # beats the body dances to
         self._sang = 9.0        # seconds since somebody sang
-        self._gate = {}
         self._reach = 0.0
         self._rng = random.Random()
 
@@ -609,8 +600,6 @@ class Stage:
             return "jump"  # a conversation, not a concert: _play keeps its feet on the ground
         if h.singing or (self.act == "mic" and self._sang < self.BREATH):
             return "mic"
-        if self._burst > 0.0:
-            return "jump"
         return h.lead or "jump"
 
     def start(self, act):
@@ -624,7 +613,6 @@ class Stage:
         self._next = None
         self.act = act
         self._age, self._poked = 0.0, False
-        self._gate.clear()
         self.pop.snap(0.0)
         self.pop.set(1.0, 0.28, 0.74)
         self.squash.impulse(-3.0)
@@ -634,29 +622,21 @@ class Stage:
         self.start(self._rng.choice([a for a in INSTRUMENTS + MOVES if a != self.act]))
         self._poked = True
 
-    def _ready(self, what, gap):
-        """Limits how often one thing may happen, so fast songs do not turn into fidgeting."""
-        if self._age - self._gate.get(what, -9.0) < gap:
-            return False
-        self._gate[what] = self._age
-        return True
-
     # -- moving -----------------------------------------------------------------
     def step(self, h, dt):
         dt = min(max(dt, 0.001), 0.05)
-        now = (h.beats, h.kicks, h.snares, h.hats)
-        beat, kick, snare, hat = (0, 0, 0, 0) if self._seen is None else (max(0, a - b) for a, b in zip(now, self._seen))
-        self._seen = now
         self._age += dt
         self.level = ease(self.level, h.level if h.sounding else 0.0, dt, 0.05)
         self.lit = [max(h.bars[i * 3:i * 3 + 4], default=0.0) for i in range(8)] if h.sounding else []
         if h.sounding:
-            self._still = 0.0
             if self.act == "rest":
-                self._begin(self._wanted(h))
-                self._since_burst = self._drums = 0.0
-            self._play(h, dt, beat, kick, snare, hat)
+                if self._away > 3.0:
+                    self._hello = self.HELLO
+                self._begin("jump" if self._hello else self._wanted(h))
+            self._still = self._away = 0.0
+            self._play(h, dt)
         else:
+            self._away += dt
             self._rest(dt)
         for s in (self.lift, self.squash, self.lean, self.pop, *self.knob):
             s.step(dt)
@@ -666,111 +646,99 @@ class Stage:
             self._begin(self._next)
             self._poked = poked
         self.cymbal *= math.exp(-dt / 0.16)
-        self._hit = [v * math.exp(-dt / 0.11) for v in self._hit]
         for hand, goal in zip(self.hands, self._goal):
-            tau = 0.028 if self.act in INSTRUMENTS else 0.07
+            tau = 0.012 if self.act in INSTRUMENTS else 0.05
             hand[0], hand[1] = ease(hand[0], goal[0], dt, tau), ease(hand[1], goal[1], dt, tau)
 
     def _rest(self, dt):
         self._still += dt
         self.lean.set(0.0)
-        self.mouth, self.eyes, self._burst = 0.0, "", 0.0
-        if self._still > 0.35 and self.act != "rest" and self._next != "rest":
+        self.mouth, self.eyes, self._hello = 0.0, "", max(0.0, self._hello - dt)
+        if self._still > 0.6 and self.act != "rest" and self._next != "rest":
             self.start("rest")  # puts the instrument away
         self._goal = [[-1.6, 10.0], [14.6, 10.0]]
+        if self._hello or 0.7 < self._still < 2.6:
+            self._wave(self._still)  # hello through a short pause, or goodbye
 
-    def _play(self, h, dt, beat, kick, snare, hat):
-        g = max(0.35, min(1.05, 0.35 + 0.62 * h.energy)) * (0.7 + 0.35 * h.level)
-        ahead = min(1.0, h.phase + (time.monotonic() - h.at) / max(0.2, h.period))
-        half = h.period < 0.52  # above ~115 beats a minute the body moves on every second beat
+    def _wave(self, t):
+        self._goal[1] = [16.0 + 1.3 * math.sin(t * 14.0), 3.6]
+        self.eyes = "happy"
+
+    @staticmethod
+    def _strike(q, every):
+        """A stick or finger: 0 down on the note, 1 lifted. q: beats since its last note, one note `every` beats."""
+        return smooth(q, 0.02, 0.40) * (1.0 - smooth(q, every - 0.26, every - 0.01))
+
+    def _play(self, h, dt):
         self._sang = 0.0 if h.singing else self._sang + dt
-        step = False
-        if beat:
-            self._beat += 1
-            step = not half or self._beat % 2 == 0
-            if step:
-                self._step += 1
-                self._side = -self._side
-        # The music takes off: a drop, a chorus, the band coming in
-        self._burst, self._since_burst = max(0.0, self._burst - dt), self._since_burst + dt
-        self._drums = self._drums * math.exp(-dt / 1.5) + (kick > 0)
-        if h.energy - self._energy > 0.42 and self._drums > 1.2 and self._since_burst > 8.0 and self._age > self.HOLD:
-            self._burst, self._since_burst = self.BURST, 0.0
-        self._energy = ease(self._energy, h.energy, dt, 3.0)
+        self._hello = max(0.0, self._hello - dt)
         if self._poked:
             self._poked = self._age < self.POKED or self._next is not None
-        else:
+        elif not self._hello:
             want = self._wanted(h)
             if self._next is not None:
                 self._next = want  # changed its mind while putting the instrument away
             elif want != self.act and self._age > self.HOLD:
                 self.start(want)
-        if half:
-            ahead = (self._beat % 2 + ahead) / 2
-        swing = math.sin(math.pi * (self._step + ahead))  # one side per step
+
+        # Where the music is now: whole beats, and the part of a beat since the last one
+        place = h.place + min(0.1, max(0.0, time.monotonic() - h.at)) / h.period
+        beat = int(place)
+        since = place - beat
+        self._grip = ease(self._grip, 0.3 if h.talking else 0.35 + 0.65 * h.sure, dt, 0.8)
+        g = self._grip * (0.55 + 0.45 * h.level) * max(0.75, min(1.2, 0.7 + 0.5 * h.energy))
+        bass = beat % 2 == 0
+        on = beat > self._beat or beat < self._beat - 1
+        self._beat = max(beat, self._beat) if not beat < self._beat - 1 else beat
         self.eyes = "happy" if self.lift.value > 1.3 else ""
-        act = self.act
-        lean = 0.0
+
+        # The body: down on the bass drum, up on the snare, leaning from side to side between them
+        if on:
+            self.squash.impulse((15.0 if bass else -5.0) * g)
+            self.lift.impulse(0.0 if bass else 13.0 * g)
+            self.knob[1].impulse(-9.0 * g)
+        lean = -1.5 * g * math.cos(math.pi * place)
         left, right = [-1.6, 9.6], [14.6, 9.6]
-        if act in INSTRUMENTS:
-            if (step or kick) and self._ready("bounce", 0.7 * h.period * (2 if half else 1)):
-                self.squash.impulse(6.0 * g)
-                self.lift.impulse(11.0 * g)
-                self.knob[1].impulse(-9.0 * g)
-            lean = 0.8 * g * swing
+        act = self.act
 
-        if kick and not h.talking:  # a nod for every bass drum you hear, whatever the hands do
-            self.squash.impulse(8.0 * g * h.power)
-            self.knob[1].impulse(-7.0 * g * h.power)
-
-        if act == "drums":
-            if kick and self._ready("left", 0.20):
-                self._hit[0] = 1.0
-            if snare and self._ready("right", 0.22):
-                self._hit[1], self.on_cymbal = 1.0, False
-            elif hat and self._ready("right", 0.30):
-                self._hit[1], self.on_cymbal, self.cymbal = 1.0, True, 0.8
-            left = [-1.6, 8.2 - 4.0 * (1.0 - self._hit[0])]
-            right = [14.0, 5.0 - 2.5 * (1.0 - self._hit[1])] if self.on_cymbal else [14.6, 8.2 - 4.0 * (1.0 - self._hit[1])]
-        elif act == "guitar":
-            if (kick or snare) and self._ready("strum", 0.24):
-                self._hit[0] = 1.0
-                self._pose ^= 1
-            strum = self._hit[0] * (1 if self._pose else -1)
-            left = [5.2, 10.2 + 2.1 * strum]
-            right = [11.6 + 1.6 * (self._step // 4 % 2), 8.2 - 0.8 * (self._step // 4 % 2)]  # another chord every 4 steps
+        if act == "drums":  # left stick on the bass beat, right stick on the snare beat
+            left = [-1.6, 8.2 - 4.0 * self._strike(place % 2, 2)]
+            right = [14.6, 8.2 - 4.0 * self._strike((place + 1) % 2, 2)]
+        elif act == "guitar":  # one stroke down on every beat, the other hand changes every four
+            if since > 0.86:
+                down = smooth(since, 0.86, 1.0) - 1.0  # through the strings exactly on the beat
+            else:
+                down = smooth(since, 0.0, 0.14) - 2.0 * smooth(since, 0.30, 0.80)
+            left = [5.2, 10.2 + 2.3 * down * min(1.0, g + 0.25)]
+            chord = beat // 4 % 3
+            right = [11.4 + 1.1 * chord, 8.3 - 0.5 * chord]
             lean += 0.4
-        elif act == "keys":
-            if (kick or snare or hat) and self._ready("key", 0.22):
-                self._pose ^= 1
-                self._hit[self._pose] = 1.0
-                if self.lit:  # this hand goes to its loudest note
-                    self._key[self._pose] = max(range(4 * self._pose, 4 * self._pose + 4), key=lambda i: self.lit[i])
-            left = [-1.4 + self._key[0] * 2.2, 8.9 - 2.6 * (1.0 - self._hit[0])]
-            right = [-1.4 + self._key[1] * 2.2, 8.9 - 2.6 * (1.0 - self._hit[1])]
-        elif act == "dj":
-            if snare and self._ready("scratch", 0.8):
-                self._hit[0] = 1.0
-            self.disc += dt * (3.0 + 9.0 * self._hit[0])
-            left = [0.9 + 1.4 * self._hit[0] * math.sin(self._age * 16.0), 8.8]
-            right = [15.0, 3.0 + 1.4 * (1.0 - abs(swing))] if self._step % 8 < 4 else [12.1, 8.8]
-        elif act == "mic":
-            self.mouth = ease(self.mouth, h.voice if h.singing and h.voice > 0.12 else 0.0, dt, 0.045)
+        elif act == "keys":  # left and right hand in turns
+            if on and self.lit:  # this hand goes to its loudest note
+                hand = beat % 2
+                self._key[1 - hand] = max(range(4 * (1 - hand), 4 * (1 - hand) + 4), key=lambda i: self.lit[i])
+            left = [-1.4 + min(3, self._key[0]) * 2.2, 8.9 - 2.6 * self._strike(place % 2, 2)]
+            right = [-1.4 + max(4, self._key[1]) * 2.2, 8.9 - 2.6 * self._strike((place + 1) % 2, 2)]
+        elif act == "dj":  # scratches on the snare beat, one arm pumps with every beat
+            scratch = 1.0 - smooth((place + 1) % 2, 0.0, 0.6)
+            self.disc += dt * (3.0 + 8.0 * scratch)
+            left = [0.9 + 1.5 * scratch * math.sin(self._age * 18.0), 8.8]
+            right = [15.0, 2.6 + 2.4 * self._strike(since, 1)]
+        elif act == "mic":  # the mouth follows the voice, the body the beat
+            self.mouth = ease(self.mouth, h.voice if h.singing and h.voice > 0.12 else 0.0, dt, 0.03)
             right = [9.6, 9.2]
-            self._reach = ease(self._reach, h.voice if h.singing else 0.0, dt, 0.7)  # the free hand follows the feeling, slowly
+            self._reach = ease(self._reach, h.voice if h.singing else 0.0, dt, 0.35)
             left = [-2.6, 9.0 - 6.5 * min(1.0, self._reach * 1.3)]
-            lean = 1.2 * g * swing
         elif act == "jump":
-            if h.talking:
-                g *= 0.4
-            elif (step or (kick and h.power > 0.5)) and self._ready("jump", 0.8 * h.period * (2 if half else 1)):
-                self.lift.impulse(62.0 * g + 28.0 * h.power)
-                self.squash.impulse(-8.0 * g)
-            lean = 0.8 * self._side * g
-            k = min(1.0, max(0.0, self.lift.value) / 2.5)
-            left, right = [-2.4, 8.6 - 6.4 * k], [15.4, 8.6 - 6.4 * k]
+            if on and not h.talking and not self._hello:
+                self.lift.impulse(66.0 * g)
+                self.squash.impulse(-14.0 * g)
+            up = min(1.0, max(0.0, self.lift.value) / 2.5)
+            left, right = [-2.4, 8.6 - 6.4 * up], [15.4, 8.6 - 6.4 * up]
         self.lean.set(max(-3.0, min(3.0, lean)))
         self._goal = [left, right]
+        if self._hello:
+            self._wave(self._hello)
 
     def draw(self, p, feet, cell, t):
         lift = self.lift.value

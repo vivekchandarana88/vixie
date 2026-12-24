@@ -1168,10 +1168,11 @@ class LiquidGlassIsland(QWidget):
             return
         heard = self.ear.heard
         self.stage.step(heard, dt)
-        if heard.beats != self._beats_seen:
-            self._beats_seen = heard.beats
-            if heard.power < 0.8 or self.stage.act in INSTRUMENTS:
-                return  # only strong beats of a dance reach the glass
+        beat = int(heard.place)
+        if beat != self._beats_seen:
+            self._beats_seen = beat
+            if beat % 2 or heard.sure < 0.5 or self.stage.act in INSTRUMENTS:
+                return  # only the strong beats of a dance reach the glass
             _t, feet = self._music_parts(self._current_shapes()[2])
             self._ripples = (self._ripples + [[feet.x(), feet.y(), 0.0, 0.16]])[-8:]
 

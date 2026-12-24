@@ -177,34 +177,95 @@ class _Output:
                 c.release()
 
 
-class _Onset:
-    """Finds sudden rises in one part of the sound (kick, snare or hi-hat)."""
+class _Beat:
+    """The one steady beat of the music, felt ahead of time like a dancer does.
 
-    def __init__(self, hz, low, high, gap):
-        self.cut = slice(int(np.searchsorted(hz, low)), max(int(np.searchsorted(hz, low)) + 1, int(np.searchsorted(hz, high))))
-        self.gap = gap
-        self.prev = None
-        self.mean = self.dev = 0.05
-        self.last = -9.0
-        self.strength = 0.0  # this hop's rise compared with what is usual
-        self.count, self.power = 0, 0.0
-        self.rate = 0.0      # hits per second, slowly averaged
+    Every sudden rise in the sound is remembered for eight seconds. How well they repeat gives the tempo, where
+    they fall gives the beat. Bands do not play like a clock, so both follow slowly.
+    """
+    REMEMBER, RECENT = 8.0, 5.0
 
-    def feed(self, mag, loud, t, dt):
-        now = math.log1p(300.0 * float(mag[self.cut].mean()) / loud)
-        rise = max(0.0, now - self.prev) if self.prev is not None else 0.0
-        self.prev = now if self.prev is None else max(now, self.prev + (now - self.prev) * 0.35)
-        self.strength = rise / (self.mean + 1.5 * self.dev + 0.02)
-        hit = self.strength > 1.6 and rise > 0.16 and t - self.last > self.gap
-        k = dt / 1.5
-        self.dev += (abs(rise - self.mean) - self.dev) * k
-        self.mean += (rise - self.mean) * k
-        self.rate += ((1.0 / dt if hit else 0.0) - self.rate) * dt / 2.5
-        if hit:
-            self.last = t
+    def __init__(self, dt, bars):
+        self.dt = dt
+        self.weight = np.r_[np.full(9, 1.5), np.ones(9), np.full(bars - 18, 0.3)]
+        self.hits = np.zeros(int(self.REMEMBER / dt))
+        self.last = [np.zeros(bars)] * 3
+        self.drum = [(0.0, 0.0)] * 12
+        self.usual = 0.1
+        self.t = 0.0
+        self.period, self.next, self.count = 0.6, None, 0
+        self.known = False
+        self.sure = 0.0           # 0..1: how clearly the sound lands on the beat
+        self.boom = [0.0, 0.0]    # bass against treble on even and odd beats
+        self.odd = 0              # 1 when the bass drum plays on the odd ones
+        self._due = self._judge = 0
+
+    def feed(self, bars):
+        self.t += self.dt
+        rise = np.maximum(0.0, bars - self.last[0])
+        self.last = [*self.last[1:], bars.copy()]
+        now = float(rise @ self.weight)
+        self.usual += (now - self.usual) * self.dt / 2.0
+        self.hits = np.append(self.hits[1:], now / (self.usual + 1e-3))
+        self.drum = [*self.drum[1:], (float(rise[:6].sum()), float(rise[15:].sum()))]
+        self._due += 1
+        if self._due * self.dt >= 0.4 and self.t > 2.0:
+            self._due = 0
+            self._think()
+        if self.next is None:
+            return
+        if self.t >= self.next:
+            self.next += self.period
             self.count += 1
-            self.power = min(1.0, 0.35 + 0.65 * rise / 1.6)
-        return hit
+            self._judge = max(2, int(0.06 / self.dt))
+        elif self._judge:
+            self._judge -= 1
+            if not self._judge:  # just after the beat: was there really something?
+                self.sure += (min(1.0, max(0.0, (float(self.hits[-10:].max()) - 1.5) / 3.0)) - self.sure) * 0.25
+                k = self.count % 2
+                self.boom[k] += (max(a for a, _ in self.drum) - max(b for _, b in self.drum) - self.boom[k]) * 0.15
+                if self.boom[1 - self.odd] > self.boom[self.odd] + 0.12:
+                    self.odd = 1 - self.odd
+
+    def _think(self):
+        dt, seen = self.dt, min(len(self.hits), int(self.t / self.dt))
+        e = self.hits[-seen:]
+        e = np.convolve(e - e.mean(), (0.1, 0.24, 0.32, 0.24, 0.1), "same") * np.linspace(0.4, 1.0, seen)
+        repeat = np.fft.irfft(np.abs(np.fft.rfft(e, 2 * seen + 2)) ** 2)[:seen]
+        if repeat[0] < 1e-6:
+            return
+        repeat = repeat / repeat[0]
+        lags, at = np.arange(0.45, 1.0, 0.0025), np.arange(seen)
+        fit = sum(np.interp(lags * k / dt, at, repeat, right=0.0) / math.sqrt(k) for k in (1, 2, 3, 4))
+        fit = fit * np.exp(-0.5 * (np.log2(lags / 0.6) / 0.55) ** 2)
+        if self.known:
+            fit = fit * (1.0 + 0.35 * np.exp(-0.5 * ((lags / self.period - 1.0) / 0.03) ** 2))
+        period = float(lags[int(fit.argmax())])
+        same = self.known and abs(period / self.period - 1.0) < 0.08
+        self.period = self.period + (period - self.period) * 0.35 if same else period
+        self.known = True
+
+        recent = self.hits[-min(seen, int(self.RECENT / dt)):]
+        recent = np.convolve(recent, (0.25, 0.5, 0.25), "same")[::-1]
+        ago, shift = np.arange(0.0, len(recent) * dt - self.period, self.period), np.arange(0.0, self.period, dt)
+        fit = np.interp((shift[:, None] + ago[None, :]) / dt, np.arange(len(recent)), recent) @ np.exp(-ago / 4.0)
+        if self.next is not None:  # rather stay with the beat already felt
+            here = (self.period - (self.next - self.t)) % self.period
+            away = (shift - here + self.period / 2) % self.period - self.period / 2
+            fit = fit * (1.0 + 0.5 * np.exp(-0.5 * (away / 0.05) ** 2))
+        due = self.t - float(shift[int(fit.argmax())]) + self.period
+        if self.next is None:
+            self.next = due
+        else:
+            off = (due - self.next + self.period / 2) % self.period - self.period / 2
+            self.next += off if abs(off) > 0.12 else 0.5 * off
+
+    @property
+    def place(self):
+        """Beats so far, with the part of the current one behind the point. Even beats have the bass drum."""
+        if self.next is None:
+            return 0.0
+        return self.count + self.odd + min(0.999, max(0.0, 1.0 - (self.next - self.t) / self.period))
 
 
 class _Character:
@@ -220,7 +281,9 @@ class _Character:
 
     def reset(self):
         self.sing = self.talk = -4.0
-        self.tune = 0.3  # how much this sounds like music at all
+        self.tune = 0.3   # how much this sounds like music at all
+        self.other = -3.0  # keys and synths, which can sound a little like a choir
+        self.past = []     # singing score of this song so far
         self.singing = self.talking = False
         self.lead = None
         self.rise = {k: 0.0 for k in USUAL}
@@ -230,28 +293,36 @@ class _Character:
     def hear(self, found, dt):
         dt = min(dt, 1.0)
         log = {k: math.log10(v + 1e-5) for k, v in found.items()}
-        k = 1.0 - math.exp(-dt / (0.55 if log["singing"] > self.sing else 0.9))
-        self.sing += (log["singing"] - self.sing) * k
-        sang, self.singing = self.singing, self.sing > (-2.15 if self.singing else -1.65)
-        if sang and not self.singing:
-            self.lead, self.looks = None, 0  # who plays now that the singer is quiet? Listen afresh
-        self.talk += (log["speech"] - self.talk) * (1.0 - math.exp(-dt / 1.2))
         self.tune += (found["music"] - self.tune) * (1.0 - math.exp(-dt / 1.5))
+        self.talk += (log["speech"] - self.talk) * (1.0 - math.exp(-dt / 1.2))
         self.talking = self.talk > (-1.5 if self.talking else -0.8) and self.tune < (0.5 if self.talking else 0.3)
+
+        # A clear voice scores high in any song. A rough rock voice scores low, but still far above what the
+        # same song scores without its singer.
+        self.sing += (log["singing"] - self.sing) * (1.0 - math.exp(-dt / (0.6 if log["singing"] > self.sing else 1.0)))
+        self.other += (math.log10(max(found["keys"], 0.5 * found["dj"]) + 1e-5) - self.other) * (1.0 - math.exp(-dt / 2.0))
+        self.past = (self.past + [log["singing"]])[-480:]
+        without = max(-3.6, float(np.percentile(self.past, 10))) if len(self.past) > 8 else -3.4
+        if self.singing:
+            self.singing = self.sing > max(-2.75, min(without + 0.55, -2.1))
+        else:
+            rough = self.sing > max(-2.45, without + 0.85, self.other + 0.8)
+            self.singing = self.sing > -1.65 or (rough and self.tune > 0.3)
         if found["music"] < 0.4:
             return  # no music, no instrument
         self.looks += 1
         pace = max(1.0 / self.looks, 1.0 - math.exp(-dt / 3.0))
         for name, usual in USUAL.items():
             self.rise[name] += (log[name] - usual - self.rise[name]) * pace
-        best = max(self.rise, key=self.rise.get)
+        score = dict(self.rise, drums=self.rise["drums"] - 0.35)  # nearly every song has drums; what plays over them leads
+        best = max(score, key=score.get)
         if self.lead is None:
             if self.looks >= 3:
                 self.lead = best
-        elif best != self.lead and self.rise[best] > self.rise[self.lead] + 0.45:
+        elif best != self.lead and score[best] > score[self.lead] + 0.3:
             self.rival_time = self.rival_time + dt if best == self.rival else 0.0
             self.rival = best
-            if self.rival_time > 1.5:
+            if self.rival_time > 1.0:
                 self.lead, self.rival_time = best, 0.0
         else:
             self.rival_time = 0.0
@@ -268,9 +339,7 @@ class MusicMind:
         self.buf = np.zeros(self.SIZE, np.float32)
         self.pending = np.zeros(0, np.float32)
         self.win = np.hanning(self.SIZE).astype(np.float32)
-        self.short = np.hanning(self.SIZE // 2).astype(np.float32)
         hz = np.fft.rfftfreq(self.SIZE, 1.0 / rate)
-        fast = np.fft.rfftfreq(self.SIZE // 2, 1.0 / rate)
         edges = np.geomspace(42, 13000, self.BARS + 1)
         at = np.searchsorted(hz, edges)
         self.cuts = [slice(int(a), max(int(a) + 1, int(b))) for a, b in zip(at, at[1:])]
@@ -279,8 +348,6 @@ class MusicMind:
         self.bars = np.zeros(self.BARS)
         self.usual = np.full(self.BARS, -60.0)
         self.top = -30.0
-        self.kick, self.snare = _Onset(fast, 35, 140, 0.20), _Onset(fast, 1200, 5000, 0.18)
-        self.hat = _Onset(fast, 7000, 14000, 0.09)
         self.t = 0.0
         self.rms, self.quiet = 0.0, 0.5   # quiet: seconds without any sound (nothing heard yet)
         self.loud, self.calm = 1e-3, 1e-3  # loudness of the last seconds / of the whole song
@@ -289,13 +356,7 @@ class MusicMind:
         self.voice = 0.0
         self.recent = np.zeros(SoundTagger.need(rate), np.float32)  # the last second, for the recogniser
         self.character = _Character()
-        self.env = np.zeros(int(6.0 / self.dt))
-        self.deep = self.env.copy()  # bass drum only
-        self.period, self.steady = 0.5, 0.0
-        self.next_beat = 0.0
-        self.beats, self.power = 0, 0.6
-        self._think = 0
-        self._solo = 0.0
+        self.beat = _Beat(self.dt, self.BARS)
 
     def feed(self, x):
         """x: samples in one column per channel, or mono."""
@@ -325,9 +386,7 @@ class MusicMind:
             self.voice *= math.exp(-dt / 0.08)
             if 0.6 < self.quiet < 0.6 + 2 * dt:
                 self.character.reset()  # the next sound may be another song
-            self.env = np.append(self.env[1:], 0.0)
-            self.deep = np.append(self.deep[1:], 0.0)
-            self.steady *= math.exp(-dt / 0.5)
+                self.beat = _Beat(dt, self.BARS)
             return
         self.loud = max(self.loud * 0.5 ** (dt / 1.5), self.rms, 2e-4)
         self.calm = self._ease(self.calm, self.rms, dt, 9.0 if self.t > 2 else 0.4)
@@ -351,82 +410,10 @@ class MusicMind:
         now = float(np.sqrt(np.mean(v * v))) / self.loud
         self.voice = self._ease(self.voice, min(1.0, now / 40.0), dt, 0.05)
 
-        # Drums, on a shorter window so hits are felt on time
-        quick = np.abs(np.fft.rfft(self.buf[-self.SIZE // 2:] * self.short))
-        size = self.SIZE / 2 * self.loud
-        kick = self.kick.feed(quick, size, self.t, dt)
-        self.snare.feed(quick, size, self.t, dt)
-        self.hat.feed(quick, size, self.t, dt)
-        push = min(3.0, self.kick.strength) + 0.6 * min(3.0, self.snare.strength) + 0.15 * min(3.0, self.hat.strength)
-        self.env = np.append(self.env[1:], push)
-        self.deep = np.append(self.deep[1:], min(3.0, self.kick.strength) if self.kick.strength > 0.8 else 0.0)
-        self._think += 1
-        if self._think % 40 == 0 and self.t > 2.5:
-            self._find_tempo()
-        self._count_beats(kick)
+        self.beat.feed(self.bars)
 
     def _short_rms(self):
         return float(np.sqrt(np.mean(self.buf * self.buf)))
-
-    def _find_tempo(self):
-        """Tempo from how well the hits of the last six seconds repeat; phase from where they fall."""
-        e = np.convolve(self.env, (0.1, 0.24, 0.32, 0.24, 0.1), "same")  # players are never exact to 10 ms
-        e = e - e.mean()
-        size = 2 * len(e)
-        spec = np.fft.rfft(e, size)
-        repeat = np.fft.irfft(spec * np.conj(spec), size)[:len(e)]
-        if repeat[0] <= 1e-6:
-            self.steady *= 0.8
-            return
-        repeat = repeat / repeat[0]
-        lags = np.arange(int(60 / 185 / self.dt), int(60 / 62 / self.dt))
-        double = repeat[np.minimum(2 * lags, len(e) - 1)]
-        score = (repeat[lags] + 0.5 * double) * np.exp(-0.5 * (np.log2(lags * self.dt / 0.54) / 0.6) ** 2)
-        k = int(score.argmax())
-        lag = float(lags[k])
-        if 0 < k < len(lags) - 1:  # between two hops
-            a, b, c = score[k - 1:k + 2]
-            lag += 0.5 * (a - c) / (a - 2 * b + c - 1e-9)
-        sure = float(max(0.0, min(1.0, repeat[lags[k]] * 1.6)))
-        self.steady += (sure - self.steady) * 0.35
-        period = lag * self.dt
-        if period < 60 / 152:  # nobody dances every beat of a very fast count
-            period *= 2
-        self.period = period if abs(period / self.period - 1) > 0.08 else self.period + (period - self.period) * 0.3
-        # Phase: the offset whose comb collects the most hits
-        ago = np.arange(0, len(self.env) * self.dt - self.period, self.period)
-        shifts = np.arange(0, self.period, self.dt)
-        at = len(self.env) - 1 - ((shifts[:, None] + ago[None, :]) / self.dt).round().astype(int)
-        # Bass drums mark the beat; claps and hats often sit between beats
-        hits = np.maximum(self.deep, np.maximum(np.roll(self.deep, 1), np.roll(self.deep, -1))) + 0.15 * self.env
-        fit = (hits[np.clip(at, 0, None)] * (at >= 0)).sum(axis=1)
-        here = int(((self.t + self.period - self.next_beat) % self.period) / self.dt) % len(shifts)
-        near = [(here + d) % len(shifts) for d in range(-5, 6)]
-        best = int(fit.argmax())
-        if fit[best] < 1.3 * fit[near].max():  # do not flip to the off-beat for a small gain
-            best = max(near, key=lambda q: fit[q])
-        phase = float(shifts[best])
-        due = self.t - phase + self.period
-        off = (due - self.next_beat + self.period / 2) % self.period - self.period / 2
-        self.next_beat += off if abs(off) > 0.12 else 0.5 * off
-
-    def _count_beats(self, kick):
-        if self.steady > 0.16:  # a clear pulse: keep time like a dancer, also through missing kicks
-            if self.t >= self.next_beat:
-                while self.next_beat <= self.t:
-                    self.next_beat += self.period
-                self.beats += 1
-                recent = self.t - self.kick.last < 0.12 or self.t - self.snare.last < 0.12
-                self.power = min(1.0, (0.35 + 0.35 * recent) + 0.45 * max(0.0, self.energy - 0.4))
-        elif kick and self.t - self._solo > 0.34:
-            self._solo = self.t
-            self.beats += 1
-            self.power = 0.6 * max(self.kick.power, 0.4)
-            self.next_beat = self.t + self.period
-
-    @property
-    def phase(self):
-        return max(0.0, min(1.0, 1.0 - (self.next_beat - self.t) / self.period))
 
 
 _user = ctypes.WinDLL("user32")
@@ -471,14 +458,13 @@ def _fullscreen_app():
 
 class Heard:
     """One consistent moment of music, handed from the listening thread to the screen."""
-    __slots__ = ("bars", "level", "low", "mid", "high", "voice", "energy", "beats", "power", "period", "phase", "steady",
-                 "kicks", "snares", "hats", "at", "sounding", "singing", "talking", "lead")
+    __slots__ = ("bars", "level", "low", "mid", "high", "voice", "energy", "place", "period", "sure", "at", "sounding",
+                 "singing", "talking", "lead")
 
     def __init__(self):
         self.bars = [0.0] * MusicMind.BARS
         self.level = self.low = self.mid = self.high = self.voice = self.energy = 0.0
-        self.beats = self.kicks = self.snares = self.hats = 0
-        self.power, self.period, self.phase, self.steady = 0.6, 0.5, 0.0, 0.0
+        self.place, self.period, self.sure = 0.0, 0.6, 0.0  # see _Beat
         self.at = 0.0
         self.sounding = self.singing = self.talking = False
         self.lead = None  # drums, guitar, keys or dj
@@ -493,7 +479,6 @@ class MusicEar:
         self.playing = False      # the robot should be on stage
         self.want_sound = False   # set by the UI while the robot is on stage
         self.heard = Heard()
-        self._base = [0, 0, 0, 0]
         self._on = False
         self._busy_screen = False
         self._deaf = set()  # ids of devices that show volume but hand out silence
@@ -508,10 +493,7 @@ class MusicEar:
             h.singing, h.talking, h.lead = m.character.singing, m.character.talking, m.character.lead
             h.bars = m.bars.tolist()
             h.level, h.low, h.mid, h.high, h.voice, h.energy = m.level, m.low, m.mid, m.high, m.voice, m.energy
-            h.power, h.period, h.phase, h.steady = m.power, m.period, m.phase, m.steady
-            h.beats, h.kicks, h.snares, h.hats = (b + n for b, n in zip(self._base, (m.beats, m.kick.count, m.snare.count, m.hat.count)))
-        else:
-            h.beats, h.kicks, h.snares, h.hats = self._base
+            h.place, h.period, h.sure = m.beat.place, m.beat.period, m.beat.sure
         h.at = time.monotonic()
         self.heard = h
 
@@ -584,8 +566,6 @@ class MusicEar:
             nonlocal src, mind, blank, real
             if src is not None:
                 src.close_sound()
-            if mind is not None:
-                self._base = [self.heard.beats, self.heard.kicks, self.heard.snares, self.heard.hats]
             src, mind, blank, real = None, None, 0.0, False
             self._mind = None
 
