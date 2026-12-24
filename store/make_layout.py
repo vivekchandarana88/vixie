@@ -2,8 +2,7 @@
 
     python store/make_layout.py <built app> <output folder>
 
-The three STORE_ values are given by Partner Center under Product identity. Without them the package gets
-a test identity, which is fine for trying it out but not for the Store.
+The identity below was assigned by Partner Center (Product identity). It is public: every Store app shows it.
 """
 import os
 import shutil
@@ -18,9 +17,9 @@ sys.path.insert(0, ROOT)
 from vixie_update import APP_VERSION
 
 app, out = sys.argv[1], sys.argv[2]
-name = os.environ.get("STORE_NAME") or "vixie.test"
-publisher = os.environ.get("STORE_PUBLISHER") or "CN=vixie test"
-publisher_name = os.environ.get("STORE_PUBLISHER_NAME") or "Vivek Chandarana"
+name = "VivekChandarana.vixie"
+publisher = "CN=DEEA9A0C-4DD1-4133-827A-65743337EAD7"
+publisher_name = "Vivek Chandarana"
 
 if os.path.exists(out) and os.listdir(out):
     sys.exit(f"{out} is not empty")

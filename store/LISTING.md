@@ -4,9 +4,7 @@ Copy these texts into Partner Center. The order follows the submission pages the
 
 ## Product name
 
-vixie
-
-If the name is taken, reserve one of these: **vixie dictation**, **vixie voice**, **vixie: speak and type**
+vixie (reserved on 24 December 2026, Store ID 9PHCQ1SCQ6MV, submit it before 24 March 2027)
 
 ## Pricing and availability
 
