@@ -7,6 +7,16 @@
 AppId=vixie
 AppName=vixie
 AppVersion={#AppVer}
+AppPublisher=Vivek Chandarana
+AppPublisherURL=https://github.com/vivekchandarana88/vixie
+AppSupportURL=https://github.com/vivekchandarana88/vixie/issues
+VersionInfoVersion={#AppVer}
+VersionInfoProductName=vixie
+VersionInfoProductVersion={#AppVer}
+VersionInfoProductTextVersion={#AppVer}
+VersionInfoDescription=vixie installer
+VersionInfoCompany=Vivek Chandarana
+InfoBeforeFile=PRIVACY.md
 DefaultDirName={autopf}\vixie
 DefaultGroupName=vixie
 OutputDir=installer
@@ -48,4 +58,15 @@ var
 begin
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM vixie.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Result := '';
+end;
+
+procedure CurUninstallStepChanged(Step: TUninstallStep);
+var
+  Code: Integer;
+begin
+  if Step = usUninstall then
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM vixie.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  if (Step = usPostUninstall) and not UninstallSilent and DirExists(ExpandConstant('{userappdata}\vixie')) then
+    if MsgBox('Delete your vixie settings and Gemini key as well?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+      DelTree(ExpandConstant('{userappdata}\vixie'), True, True, True);
 end;

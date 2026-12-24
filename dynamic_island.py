@@ -2289,6 +2289,7 @@ DEFAULT_VIXIE_SETTINGS = {
     "island_pos": None,
     "music_locked": False,
     "hide_from_capture": False,
+    "check_updates": True,
     "music_partner": True,
     "music_hotkey": "backspace",
 }
@@ -2800,7 +2801,7 @@ class _VixieSettingsWindow(LiquidWindow):
         if self.island.settings.get("always_on_top", True):
             flags |= Qt.WindowType.WindowStaysOnTopHint
         self.setWindowFlags(flags)
-        self.init_liquid(self.CARD_W, 560, 850)
+        self.init_liquid(self.CARD_W, 560, 890)
         self.hist_sp = AppleSpring(0.0, 0.50, 0.80)
         self.arrow_sp = AppleSpring(0.0, 0.42, 0.72)
 
@@ -3106,6 +3107,13 @@ class _VixieSettingsWindow(LiquidWindow):
         head.addWidget(_label(f"v{APP_VERSION}", 13, 185))
         d.addLayout(head)
         row = _QHBoxLayout()
+        self.auto_upd_toggle = self.add_control(PixelToggle())
+        self.auto_upd_toggle.setAccessibleName("Check when vixie starts")
+        self.auto_upd_toggle.toggled.connect(self._on_auto_update_toggled)
+        row.addWidget(_label("Check when vixie starts"), 1)
+        row.addWidget(self.auto_upd_toggle)
+        d.addLayout(row)
+        row = _QHBoxLayout()
         row.setSpacing(ui(8))
         self.upd_btn = self.add_control(PixelButton("Check for updates", "refresh", height=40))
         self.upd_btn.clicked.connect(self._on_update_btn_clicked)
@@ -3330,7 +3338,7 @@ class _VixieSettingsWindow(LiquidWindow):
     def sync_from_island(self):
         s = self.island.settings
         widgets = (self.size_combo, self.show_hk_combo, self.listen_hk_combo, self.mode_combo_main, self.bg_toggle,
-                   self.auto_paste_toggle, self.on_top_toggle, self.hide_cap_toggle, self.lock_toggle, self.music_toggle, self.music_hk_combo)
+                   self.auto_paste_toggle, self.on_top_toggle, self.hide_cap_toggle, self.lock_toggle, self.music_toggle, self.music_hk_combo, self.auto_upd_toggle)
         for w in widgets:
             w.blockSignals(True)
         self.show_hk_combo.setCurrentIndex(max(0, self.show_hk_combo.findData(s.get("show_hotkey", "double_esc"))))
@@ -3339,6 +3347,7 @@ class _VixieSettingsWindow(LiquidWindow):
         self.music_hk_combo.setCurrentIndex(max(0, self.music_hk_combo.findData(s.get("music_hotkey", "backspace"))))
         self.music_toggle.setChecked(bool(s.get("music_partner", True)))
         self.lock_toggle.setChecked(bool(s.get("music_locked", False)))
+        self.auto_upd_toggle.setChecked(bool(s.get("check_updates", True)))
         self.mode_combo_main.setCurrentIndex(self.island.mode_idx)
         self.bg_toggle.setChecked(bool(s.get("run_in_background", True)))
         self.auto_paste_toggle.setChecked(bool(s.get("auto_paste", True)))
@@ -3453,6 +3462,10 @@ class _VixieSettingsWindow(LiquidWindow):
         # Z-order only: changing Qt window flags would recreate the window and flash it
         after = ctypes.wintypes.HWND(-1 if checked else -2)
         user32.SetWindowPos(ctypes.wintypes.HWND(int(self.winId())), after, 0, 0, 0, 0, 0x0013)
+
+    def _on_auto_update_toggled(self, checked):
+        self.island.settings["check_updates"] = bool(checked)
+        self.island._apply_settings()
 
     def _on_bg_toggled(self, checked):
         self.island.settings["run_in_background"] = bool(checked)
@@ -3613,5 +3626,6 @@ if __name__ == "__main__":
     QTimer.singleShot(30, win.open_settings)
     if not load_gemini_api_key():
         QTimer.singleShot(700, win.ask_api_key)
-    QTimer.singleShot(3000, lambda: _check_for_updates_async(win))
+    if win.settings.get("check_updates", True):
+        QTimer.singleShot(3000, lambda: _check_for_updates_async(win))
     app.exec()

@@ -1,5 +1,7 @@
 # Builds vixie and its installer:  .\build.ps1
+# -Step App or -Step Installer does one half, so that vixie.exe can be signed in between.
 # Needs Python 3.11 with requirements.txt installed (a .venv here is used when present) and Inno Setup 6 or 7.
+param([ValidateSet('All', 'App', 'Installer')] [string] $Step = 'All')
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
@@ -8,8 +10,11 @@ $version = & $python -c "import vixie_update; print(vixie_update.APP_VERSION)"
 if ($LASTEXITCODE -or -not $version) { throw 'Could not read the version from vixie_update.py' }
 Write-Host "Building vixie $version"
 
-& $python -m PyInstaller vixie.spec --noconfirm --distpath release --workpath build\pyinstaller
-if ($LASTEXITCODE) { throw 'PyInstaller failed' }
+if ($Step -ne 'Installer') {
+    & $python -m PyInstaller vixie.spec --noconfirm --distpath release --workpath build\pyinstaller
+    if ($LASTEXITCODE) { throw 'PyInstaller failed' }
+    if ($Step -eq 'App') { exit 0 }
+}
 
 $iscc = @(
     (Get-Command iscc -ErrorAction SilentlyContinue).Source

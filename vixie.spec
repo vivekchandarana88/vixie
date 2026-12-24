@@ -2,6 +2,28 @@
 
 ROOT = SPECPATH  # the folder of this file
 
+# Product name and version inside vixie.exe
+import sys
+sys.path.insert(0, ROOT)
+from vixie_update import APP_VERSION
+from PyInstaller.utils.win32 import versioninfo as vi
+_four = tuple(int(x) for x in APP_VERSION.split('.')) + (0,)
+_info = vi.VSVersionInfo(
+    ffi=vi.FixedFileInfo(filevers=_four, prodvers=_four),
+    kids=[
+        vi.StringFileInfo([vi.StringTable('040904B0', [
+            vi.StringStruct('ProductName', 'vixie'),
+            vi.StringStruct('ProductVersion', APP_VERSION),
+            vi.StringStruct('FileDescription', 'vixie'),
+            vi.StringStruct('FileVersion', APP_VERSION),
+            vi.StringStruct('OriginalFilename', 'vixie.exe'),
+            vi.StringStruct('CompanyName', 'Vivek Chandarana'),
+            vi.StringStruct('LegalCopyright', 'Copyright 2026 Vivek Chandarana, GPL 3'),
+        ])]),
+        vi.VarFileInfo([vi.VarStruct('Translation', [1033, 1200])]),
+    ],
+)
+
 a = Analysis(
     [ROOT + '/dynamic_island.py'],
     pathex=[ROOT],
@@ -32,6 +54,7 @@ exe = EXE(
     [],
     exclude_binaries=True,
     name='vixie',
+    version=_info,
     icon=ROOT + '/vixie_icon.ico',
     debug=False,
     bootloader_ignore_signals=False,

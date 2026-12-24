@@ -1,5 +1,12 @@
 # What is new
 
+## 1.6.2
+
+- A clear privacy policy, also shown while installing.
+- The update check at the start can be turned off in Settings.
+- The uninstaller can delete your settings and Gemini key too.
+- vixie.exe and the installer carry their name and version, ready for code signing.
+
 ## 1.6.1
 
 - The window that asks for your Gemini key is now part of vixie: a button opens Google's key page, another pastes the key, and vixie checks at once whether it works.

@@ -1,0 +1,31 @@
+Privacy policy of vixie
+
+vixie has no accounts, no advertising and no usage statistics. Its author receives no data from it.
+
+What leaves your computer
+
+1. Your voice. When you start listening, vixie records the microphone until you stop. The recording, and
+   then the text made from it, are sent to Google's Gemini service with your own API key, only to turn
+   speech into clean text. Google's terms and privacy policy apply: https://ai.google.dev/gemini-api/terms
+   Without an API key nothing is sent. With a key, vixie also sends the word "ok" to Gemini when you connect
+   the key and each time it starts, to check the key and to be ready faster.
+2. The update check. When vixie starts, it reads one small file from GitHub to see whether there is a newer
+   version. No information about you is added to the request; like every website, GitHub sees your internet
+   address. You can turn this off in Settings > Updates.
+
+What stays on your computer
+
+- Recordings are kept in memory only, and are gone after the text has arrived.
+- The music partner listens to the sound your computer plays, never to the microphone. The sound is
+  examined in memory. It is not stored and not sent.
+- The glass effect uses a picture of the screen area behind vixie. It stays in memory.
+- vixie notices its own shortcuts while other apps are in front. It does not record what you type.
+- The last few dictations are listed in the panel until vixie is closed.
+- Your settings, your API key (as plain text) and an error log are in %APPDATA%\vixie.
+
+Removing vixie
+
+Uninstall it in Windows Settings > Apps > Installed apps. The uninstaller asks whether to delete your
+settings and API key as well.
+
+Questions: https://github.com/vivekchandarana88/vixie/issues

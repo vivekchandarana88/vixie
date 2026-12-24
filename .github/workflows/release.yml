@@ -37,9 +37,59 @@ jobs:
         run: |
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --no-progress -y }
 
-      - name: Build
+      - name: Build vixie.exe
         shell: pwsh
-        run: ./build.ps1
+        run: ./build.ps1 -Step App
+
+      # Signing runs only after SignPath has accepted vixie and these settings exist in the repository
+      - name: Hand over vixie.exe for signing
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        id: unsigned_app
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-app
+          path: release/vixie/vixie.exe
+          if-no-files-found: error
+
+      - name: Sign vixie.exe (waits for approval)
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: vixie
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: app
+          github-artifact-id: ${{ steps.unsigned_app.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 18000
+          output-artifact-directory: release/vixie
+
+      - name: Build the installer
+        shell: pwsh
+        run: ./build.ps1 -Step Installer
+
+      # Signing runs only after SignPath has accepted vixie and these settings exist in the repository
+      - name: Hand over the installer for signing
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        id: unsigned_installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-installer
+          path: installer/vixie_Setup_${{ env.VERSION }}.exe
+          if-no-files-found: error
+
+      - name: Sign the installer (waits for approval)
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: vixie
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.unsigned_installer.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 18000
+          output-artifact-directory: installer
 
       - name: Publish the release
         shell: pwsh

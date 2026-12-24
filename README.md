@@ -44,7 +44,18 @@ All but Tab and the single Esc can be changed in Settings.
 - Your **voice** is recorded only between start and stop. The recording goes to Google's Gemini with your own key, and Google's terms apply to it. vixie does not store it.
 - The **music partner** listens to what your computer plays, never to the microphone. It works on your computer, and nothing is stored or sent.
 - The **glass** needs a picture of what is behind it. It stays in memory. You can hide vixie from screenshots and recordings in Settings.
+- The **update check** reads one small file from GitHub when vixie starts. You can turn it off in Settings.
 - Your **API key** is stored on your computer in `%APPDATA%\vixie\config.json`, as plain text.
+
+The full [privacy policy](PRIVACY.md) is short.
+
+## Uninstall
+
+Windows Settings → Apps → Installed apps → vixie. The uninstaller asks whether to delete your settings and key too.
+
+## Code signing policy
+
+vixie is not signed yet. It is being prepared for free signing by SignPath.io, with a certificate by SignPath Foundation. The [code signing policy](CODE_SIGNING.md) says who approves releases and what is signed.
 
 ## Build it yourself
 
