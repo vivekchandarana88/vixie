@@ -373,6 +373,7 @@ body::after {
 }
 .btn:hover { background-color: rgb(255 255 255 / .16); scale: 1.015; }
 .btn:active { scale: 1.05; }
+.btn svg { display: block; }  /* as a letter in a line it would sit 3px too high */
 .btn.main { color: var(--on-white); background: rgb(255 255 255 / .94); }
 .btn.main:hover { background: #fff; }
 .btn.main::before { content: none; }
