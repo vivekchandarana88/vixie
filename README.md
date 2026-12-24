@@ -1,0 +1,75 @@
+<p align="center"><img src="vixie_icon.png" width="96" alt="vixie icon"></p>
+<h1 align="center">vixie</h1>
+<p align="center">Speak, and clean text appears where your cursor is.<br>A small dictation app for Windows, made of live liquid glass.</p>
+<p align="center"><a href="https://github.com/vivekchandarana88/vixie/releases/latest"><b>Download for Windows</b></a></p>
+
+![The vixie panel, its settings and the island](docs/vixie.png)
+
+## What it does
+
+- **Dictate anywhere.** Press Esc twice, press Space, speak, press Space again. vixie writes what you meant, without the "um" and the "sorry, I mean", and pastes it into the app you are using.
+- **English, Hindi and Gujarati**, mixed the way people really talk. Hinglish and Gujlish are written in Latin letters.
+- **An island that stays out of the way** at the top of your screen, and a panel with your transcript, the raw text and a short history.
+- **A music partner.** When something plays, a pixel robot dances to the beat. It hears whether someone sings and which instrument leads, then picks up the microphone, guitar, drums, keys or DJ desk.
+
+![The robot playing guitar, jumping, drumming and spinning](docs/music-partner.gif)
+
+## Install
+
+1. Download `vixie_Setup` from the [latest release](https://github.com/vivekchandarana88/vixie/releases/latest) and open it. Windows 10 or 11, 64-bit.
+2. Windows may say "Windows protected your PC", because vixie is new and not signed. Choose **More info**, then **Run anyway**.
+3. vixie asks for a Gemini API key. You can create one for free at [aistudio.google.com](https://aistudio.google.com/api-keys).
+
+vixie tells you when a new version is out. **Settings → Check for updates** installs it.
+
+## Shortcuts
+
+| Key | What happens |
+|---|---|
+| Esc, Esc | Show the island |
+| Space | Start and stop listening, while the island or panel is open |
+| Tab | Next language |
+| Esc | Cancel or hide |
+| Backspace, Backspace | Music partner on or off |
+
+All but Tab and the single Esc can be changed in Settings.
+
+## Your privacy
+
+- Your **voice** is recorded only between start and stop. The recording goes to Google's Gemini with your own key, and Google's terms apply to it. vixie does not store it.
+- The **music partner** listens to what your computer plays, never to the microphone. It works on your computer, and nothing is stored or sent.
+- The **glass** needs a picture of what is behind it. It stays in memory. You can hide vixie from screenshots and recordings in Settings.
+- Your **API key** is stored on your computer in `%APPDATA%\vixie\config.json`, as plain text.
+
+## Build it yourself
+
+You need Python 3.11 and [Inno Setup](https://jrsoftware.org/isdl.php).
+
+```powershell
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\python dynamic_island.py
+```
+
+`.\build.ps1` makes the installer.
+
+| File | What is in it |
+|---|---|
+| `dynamic_island.py` | The app: island, panel, hotkeys, dictation |
+| `vixie_ui.py` | Liquid glass, controls, icons, the robot |
+| `vixie_music.py` | Beat, tempo and the sound your computer plays |
+| `vixie_ears.py` | Recognises singing and instruments |
+| `vixie_update.py` | Version number and updates |
+
+### Publish a new version
+
+1. Change `APP_VERSION` in `vixie_update.py` and add what is new to `CHANGELOG.md`.
+2. Commit, then push a tag with the same number: `git tag v1.7.0` and `git push origin main v1.7.0`.
+
+GitHub builds the installer, publishes the release and tells every installed vixie about it.
+
+## Made by
+
+Designed by [Vivek Chandarana](https://vivekchandarana.in), built with [Claude Code](https://claude.com/claude-code).
+
+vixie is free software under the [GNU GPL 3](LICENSE). It stands on the work of others, listed in [THIRD_PARTY.md](THIRD_PARTY.md).

@@ -1,0 +1,69 @@
+# Push a tag such as v1.6.0 and this builds the installer, publishes it as a release and tells installed
+# copies of vixie about it (version.json).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Tag and version must match
+        shell: pwsh
+        run: |
+          $version = python -c "import vixie_update; print(vixie_update.APP_VERSION)"
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME, but vixie_update.py says $version" }
+          "VERSION=$version" >> $env:GITHUB_ENV
+
+      - run: pip install -r requirements.txt
+
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --no-progress -y }
+
+      - name: Build
+        shell: pwsh
+        run: ./build.ps1
+
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $log = Get-Content CHANGELOG.md -Raw
+          $m = [regex]::Match($log, "(?ms)^## $([regex]::Escape($env:VERSION))[^\n]*\n(.*?)(?=^## |\z)")
+          $notes = if ($m.Success) { $m.Groups[1].Value.Trim() } else { "vixie $env:VERSION" }
+          $notes | Out-File notes.md -Encoding utf8
+          gh release create $env:GITHUB_REF_NAME "installer/vixie_Setup_$env:VERSION.exe" --title "vixie $env:VERSION" --notes-file notes.md
+          if ($LASTEXITCODE) { throw "Could not publish the release" }
+
+      - name: Tell installed copies
+        shell: pwsh
+        run: |
+          $setup = "vixie_Setup_$env:VERSION.exe"
+          [ordered]@{
+            version = $env:VERSION
+            url     = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/$setup"
+            sha256  = (Get-FileHash "installer/$setup" -Algorithm SHA256).Hash.ToLower()
+          } | ConvertTo-Json | Out-File version.json -Encoding utf8
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add version.json
+          git commit -m "Announce vixie $env:VERSION"
+          git push origin HEAD:main
