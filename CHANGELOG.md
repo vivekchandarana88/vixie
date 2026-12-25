@@ -1,5 +1,11 @@
 # What is new
 
+## 1.9.3
+
+- There is only one name now: vixie. "Partner" is gone. In Settings, **Show vixie** has a switch each for Music, Videos, Games and Free time, and the right-click menu says **Hide vixie**.
+- The key window and the privacy policy say it clearly: with a free key, Google may use your voice to improve its products. Nothing changed in how vixie works.
+- Shorter texts. How vixie speaks is in `TONE.md`.
+
 ## 1.9.2
 
 - The name at the top of the window now carries its trademark sign.

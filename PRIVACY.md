@@ -5,8 +5,11 @@ vixie has no accounts, no advertising and no usage statistics. Its author receiv
 What leaves your computer
 
 1. Your voice. When you start listening, vixie records the microphone until you stop. The recording, and
-   then the text made from it, are sent to Google's Gemini service with your own API key, only to turn
-   speech into clean text. Google's terms and privacy policy apply: https://ai.google.dev/gemini-api/terms
+   then the text made from it, are sent to Google's Gemini service with your own API key, to turn
+   speech into clean text. vixie uses it for nothing else. Google's terms apply: https://ai.google.dev/gemini-api/terms
+   Important: with a free key, Google may use what you send to improve its products, and people at Google may
+   review it, without your name. Don't dictate anything secret with a free key. With a paid key, and in the
+   European Economic Area, Switzerland and the UK, Google says it does not use it to improve its products.
    Without an API key nothing is sent. With a key, vixie also sends the word "ok" to Gemini when you connect
    the key and each time it starts, to check the key and to be ready faster.
    You can end this at any time: Settings > API key > Remove key.
@@ -19,7 +22,7 @@ What stays on your computer
 
 - Recordings are kept in memory only, and are gone after the text has arrived. Without internet vixie keeps
   the last ones for about three minutes and sends them when the connection is back.
-- The partner listens to the sound your computer plays, never to the microphone. The sound is
+- To join in with music, videos and games, vixie listens to the sound your computer plays, never to the microphone. The sound is
   examined in memory. It is not stored and not sent.
 - In games vixie looks at the name of the program in front, and in a browser at the title of the open tab, listens to the sound of the computer in the same way,
   and notices the game controller, the arrow keys, W A S D, Shift and the right mouse button, to see whether you
@@ -27,7 +30,7 @@ What stays on your computer
   see what is going on: driving, walking, aiming, a menu, the message of a lost life. In a browser it does this
   only while the open tab is a game. All of this stays in memory. Nothing is stored or sent, and it never reads the
   game's files or memory.
-- To tell films, videos, podcasts and music apart, vixie looks at which program makes a sound, at the window
+- To tell movies, videos, podcasts and music apart, vixie looks at which program makes a sound, at the window
   titles of browsers, media players and meeting apps, and at what players tell Windows: playing or paused. It keeps them in memory for as long as they play. Nothing
   is stored or sent. It does not look at the picture of what you watch, apart from the glass effect.
 - To keep quiet in your calls, vixie looks in Windows whether another program is using the microphone right now.

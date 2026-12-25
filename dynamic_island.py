@@ -989,7 +989,7 @@ class LiquidGlassIsland(QWidget):
 
     def _name_menu_acts(self):
         self._lock_act.setText("Unlock its place" if self.settings.get("music_locked", False) else "Lock its place")
-        self._music_act.setText("Turn partner off" if self.settings.get("music_partner", True) else "Turn partner on")
+        self._music_act.setText("Hide vixie" if self.settings.get("music_partner", True) else "Show vixie")
         hidden = self.settings.get("hide_from_capture", False)
         self._capture_act.setText("Show in screenshots" if hidden else "Hide in screenshots")
 
@@ -1347,7 +1347,7 @@ class LiquidGlassIsland(QWidget):
             self.stage.greet()
             self._set_state("music")
         elif show_note:
-            self._set_state("note", "Partner on" if on else "Partner off", auto_hide_sec=1.5)
+            self._set_state("note", "vixie is back" if on else "vixie is hidden", auto_hide_sec=1.5)
 
     def _toggle_music_if_free(self, hwnd):
         if not is_typing_place(hwnd):
@@ -1479,7 +1479,7 @@ class LiquidGlassIsland(QWidget):
         hold = self.settings.get("hold_key", "alt")
         key = key_label(MUSIC_OPTIONS, self.settings.get("music_hotkey"))
         how = f"{key} twice" if hold == "off" else f"{key_label(HOLD_OPTIONS, hold)} + {key}"
-        _show_vixie_toast(f"Partner is off. {how} brings it back", 3600)
+        _show_vixie_toast(f"vixie is hidden. {how} brings it back", 3600)
 
     def _set_state(self, state, text="", auto_hide_sec=None):
         if state == "hidden" and self._music_ready():
@@ -3197,7 +3197,8 @@ class _ApiKeyDialog(LiquidWindow):
         row.addWidget(paste)
         lay.addWidget(deck)
 
-        self.note = _label("With this key your voice is sent to Google's Gemini, only to write your text. "
+        self.note = _label("With this key your voice goes to Google's Gemini, to write your text. "
+                           "With a free key, Google may use it to improve its products. "
                            "The key stays on this computer.", 12, 200)
         self.note.setWordWrap(True)
         lay.addWidget(self.note)
@@ -3468,7 +3469,7 @@ class _VixieSettingsWindow(LiquidWindow):
         row = _QHBoxLayout()
         row.setSpacing(ui(5))
         self.status_dot = _StatusDot()
-        self.status_lbl = _label("ready", 12, 190)
+        self.status_lbl = _label("Ready", 12, 190)
         row.addWidget(self.status_dot)
         row.addWidget(self.status_lbl, 1)
         names.addLayout(row)
@@ -3616,7 +3617,7 @@ class _VixieSettingsWindow(LiquidWindow):
         self.hold_hk_combo = self._hotkey_row(d, "Hold this key")
         self.listen_hk_combo = self._hotkey_row(d, "Start / stop listening")
         self.show_hk_combo = self._hotkey_row(d, "Show / hide bubble")
-        self.music_hk_combo = self._hotkey_row(d, "Partner on / off")
+        self.music_hk_combo = self._hotkey_row(d, "Show / hide vixie")
         self.hk_note = _label("", 12, 175)
         self.hk_note.setWordWrap(True)
         self.hk_note.setFixedHeight(ui(34))
@@ -3635,8 +3636,8 @@ class _VixieSettingsWindow(LiquidWindow):
         v.addWidget(deck)
 
         deck, d = self._deck((18, 14, 18, 16), 9)
-        d.addWidget(_label("The partner", 16))
-        for text, how in (("Move it", "Drag"), ("Switch it off", "Drag onto the cross"), ("Grab it in a game", "Ctrl + Alt, then drag")):
+        d.addWidget(_label("With the mouse", 16))
+        for text, how in (("Move vixie", "Drag"), ("Hide vixie", "Drag onto the X"), ("Move it in a game", "Ctrl + Alt, then drag")):
             row = _QHBoxLayout()
             row.addWidget(_label(text), 1)
             row.addWidget(_label(how, 13, 185))
@@ -3692,16 +3693,16 @@ class _VixieSettingsWindow(LiquidWindow):
 
         deck, d = self._deck((18, 14, 14, 14), 10)
         head = _QHBoxLayout()
-        head.addWidget(_label("Partner", 16), 1)
+        head.addWidget(_label("Show vixie", 16), 1)
         self.music_toggle = self.add_control(PixelToggle())
-        self.music_toggle.setAccessibleName("Partner")
+        self.music_toggle.setAccessibleName("Show vixie")
         self.music_toggle.toggled.connect(self.island.set_music_partner)
         head.addWidget(self.music_toggle)
         d.addLayout(head)
         # When it comes. The same three words as on the website
         self.when_toggles = {}
-        for name, title, what in (("with_music", "Music", "dances to your songs"), ("videos", "Videos", "watches films and podcasts"), ("games", "Games", "plays along"),
-                                  ("music_stays", "Free time", "stays when nothing plays")):
+        for name, title, what in (("with_music", "Music", "Dances to your songs"), ("videos", "Videos", "Watches movies and podcasts"), ("games", "Games", "Plays along"),
+                                  ("music_stays", "Free time", "Stays when nothing plays")):
             row = _QHBoxLayout()
             toggle = self.when_toggles[name] = self.add_control(PixelToggle())
             toggle.setAccessibleName(f"{title}: {what}")
@@ -3713,7 +3714,7 @@ class _VixieSettingsWindow(LiquidWindow):
             d.addLayout(row)
         row = _QHBoxLayout()
         self.lock_toggle = self.add_control(PixelToggle())
-        self.lock_toggle.setAccessibleName("Lock the place of the partner")
+        self.lock_toggle.setAccessibleName("Lock vixie's place")
         self.lock_toggle.toggled.connect(self.island.set_locked)
         row.addWidget(_label("Lock its place"), 1)
         row.addWidget(self.lock_toggle)
@@ -4037,13 +4038,13 @@ class _VixieSettingsWindow(LiquidWindow):
 
         if st == "listening":
             secs = int(time.monotonic() - self.island.rec_start_ts)
-            text, color = f"listening {secs // 60}:{secs % 60:02d}", RED
+            text, color = f"Listening {secs // 60}:{secs % 60:02d}", RED
         elif st == "processing":
-            text, color = "thinking", QColor(255, 255, 255, 140)
+            text, color = "Thinking", QColor(255, 255, 255, 140)
         elif getattr(self.island, "gemini_client", None) is not None:
-            text, color = "ready", QColor(48, 220, 98)
+            text, color = "Ready", QColor(48, 220, 98)
         else:
-            text, color = "no api key", QColor(255, 190, 60)
+            text, color = "No API key", QColor(255, 190, 60)
         if self.status_lbl.text() != text:
             self.status_lbl.setText(text)
         self.status_dot.color = color

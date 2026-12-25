@@ -1,6 +1,6 @@
 ---
 name: vixie design system
-version: 1.3.1
+version: 1.4.0
 made_for: vixie, its website, and anything that should look like it
 color:
   ink: "#FFFFFF"            # text and icons, always with one of the alphas below
@@ -58,7 +58,7 @@ sound: {default: on, switch: one for all, busy-with-itself: 0.4, played-with: 1.
 
 # vixie design system
 
-One look, from one idea: **a piece of clear glass with a small pixel robot living in it.**
+One look, from one idea: **a piece of clear glass with a small pixel character living in it.**
 The glass is soft and physical. Everything drawn on it is made of dots and pixels. That contrast is the style.
 
 The block above holds the exact values. If a sentence below and a value above disagree, the value wins.
@@ -191,9 +191,9 @@ Every movement is a spring: *response* is how fast, *damping* is how much it bou
 | **Sound switch** | One icon: a note. Off, the note is dimmed and a bright line crosses it |
 | **Focus** | A dotted white ring inside the control, for keyboard users |
 
-## 9. The robot
+## 9. The character
 
-vixie is a white pixel robot with a black visor, two pill-shaped eyes and two antenna knobs. It shows the state, so people don't have to read it.
+In texts it is called vixie, never a robot (see [TONE.md](TONE.md)). It is drawn as a white pixel robot with a black visor, two pill-shaped eyes and two antenna knobs. It shows the state, so people don't have to read it.
 
 ```
 .WWS.....WWS.        W  shell          #FAFAFC
@@ -220,7 +220,7 @@ WWWWWW.WWWSSS
 
 ### Its four moments
 
-The partner joins in at four moments: **Music, Videos, Games, Free time**. The same four words, in this order, everywhere: in the settings, the right-click menu and on the website. Each has its own switch.
+vixie joins in with **Music, Videos, Games** and in your **Free time**. The same four words, in this order, everywhere: in the settings, the right-click menu and on the website. Each has its own switch.
 
 | Moment | What it does |
 |---|---|
@@ -229,8 +229,8 @@ The partner joins in at four moments: **Music, Videos, Games, Free time**. The s
 | Games | Does what the player does: drives, aims, flies, falls over |
 | Free time | Its moods, see below |
 
-- The same gestures in every moment: drag moves it, the cross switches it off, a click plays with it, a right-click shows the switches.
-- Speaking is not a moment of the partner. That bubble always sits at the top centre.
+- The same gestures in every moment: drag moves it, the X switches it off, a click plays with it, a right-click shows the switches.
+- Speaking is separate. That bubble always sits at the top centre.
 - It changes with the person, within about a second. A pause, a closed window or a new song never leaves the old moment standing.
 - The moments never mix: a song never brings popcorn, and a film score never brings a guitar.
 
@@ -260,7 +260,9 @@ With nothing to do it stands still and looks at the mouse. Now and then it does 
 
 ## 10. Words
 
-- Friendly, short and plain. "I need a key to turn your voice into text. It is free."
+The full tone of voice is in [TONE.md](TONE.md). In short:
+
+- State the fact, then stop. "Hold Alt, press Space and talk."
 - vixie is always lowercase, also at the start of a sentence.
 - Say what happened and what to do next. "No speech. Try again a little closer."
 - Never blame the person, never use technical words they don't need, no exclamation marks.
