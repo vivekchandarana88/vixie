@@ -15,7 +15,9 @@ import time
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # numpy otherwise reserves ~25 MB per CPU core
 import numpy as np
 import vixie_sounds
-from vixie_games import ACTS as GAME_ACTS
+from vixie_games import ACTS
+
+GAME_ACTS = (*ACTS, "movie", "video", "podcast")  # with everything one can watch
 from PyQt6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (
     QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QLinearGradient, QOffscreenSurface, QPixmap, QRegion,
@@ -256,6 +258,95 @@ def draw_dot_road(p, rect, far, curve, speed, sky=None):
     p.restore()
 
 
+def _near(y, at, w=0.5):
+    return max(0.0, min(1.0, w + 0.5 - abs(y - at)))
+
+
+def _chance(n):
+    x = math.sin(n * 127.1) * 43758.5453
+    return x - math.floor(x)
+
+
+def _film_dot(scene, c, y, cols, loud, t, q):
+    """How bright one dot is in a scene. y: rows from the middle, loud: the sound at this place, q: seconds since it began."""
+    u = c / max(1, cols - 1)
+    if scene == "song":
+        return 1.0 - 0.5 * (3.0 - y) / 7.0 if 3.0 - y < 6.6 * min(1.0, 1.35 * loud) else 0.0
+    if scene == "cheer":  # fireworks
+        lit = 0.0
+        for k in range(5):
+            g = t * 0.9 + k / 5.0
+            i, a = math.floor(g), g % 1.0
+            r = math.hypot(c - (_chance(i * 5 + k) * 0.8 + 0.1) * cols, y - _chance(i + k * 9) * 2.4 + 1.2)
+            lit = max(lit, _near(r, a * 5.5, 0.85) * (1.0 - a) ** 0.6)
+        return lit
+    if scene == "bang":
+        if q < 0.07:
+            return 1.0
+        r = math.hypot((c - cols / 2.0) / 2.2, y)
+        dust = max(0.0, 0.9 - 0.62 * q) if _chance(c * 31 + y * 7 + math.floor(q * 9) * 3) > 0.5 + 0.4 * q else 0.0
+        return max(_near(r, 17.0 * q, 0.9) * max(0.0, 1.0 - q / 1.1), dust)
+    if scene == "scary":  # a heart that beats too fast
+        v = (c - t * 15.0) % 20.0
+        at = (0.0, -1.0, 1.0, -2.8, 2.7, -1.3, 0.0)[int(v)] if v < 7.0 else 0.35 * math.sin(c * 5.0 + t * 43.0)
+        return _near(y, at, 0.35) * (1.0 if v < 7.0 else 0.55)
+    if scene == "sad":  # rain
+        if y > 2.5:
+            return 0.3 + 0.3 * math.sin(c * 0.5 - t * 1.6)
+        if _chance(c) < 0.42:
+            return 0.0
+        at = (t * (1.4 + _chance(c + 5)) + _chance(c + 2) * 9.0) % 9.0 - 4.0
+        return max(_near(y, at, 0.45), 0.5 * _near(y, at - 1.2, 0.4))
+    if scene == "laugh":
+        return _near(y, 2.0 - 4.2 * abs(math.sin(c * 0.34 - t * 5.0)) * (0.75 + 0.25 * math.sin(t * 1.4)), 0.6)
+    if scene == "shh":
+        return 0.28 + 0.72 * _near(c, (t * 9.0) % (cols + 6) - 3.0, 0.6) if abs(y) < 0.5 else 0.0
+    if scene == "slow":
+        return 0.8 * _near(y, 2.1 * math.sin(u * 5.0 - t * 0.9) * (0.6 + 0.4 * math.sin(t * 1.5)), 0.3)
+    if abs(y) > 2.5:
+        return 0.85 if (c + int(t * 7.0)) % 3 else 0.0  # the holes of the film strip
+    return 0.42 if (c + int(t * 7.0)) % 12 == 0 else _near(y, 0.0, 0.35 + 2.6 * loud)
+
+
+def draw_dot_film(p, rect, bars, t, scene="", q=9.0):
+    """The wave of a film. It changes with the scene: a strip of film, an equaliser, fireworks, a heartbeat, rain ..."""
+    p.save()
+    p.setPen(Qt.PenStyle.NoPen)
+    pitch, rows = 5.0, 7
+    cols = max(5, int(rect.width() // pitch))
+    cx, cy = rect.center().x(), rect.center().y()
+    for c in range(cols):
+        loud = bars[min(len(bars) - 1, int(c / cols * len(bars)))] if bars else 0.0
+        for r in range(rows):
+            lit = max(0.0, min(1.0, _film_dot(scene, c, r - (rows - 1) / 2, cols, loud, t, q)))
+            d = 3.5 * (0.62 + 0.38 * lit)
+            p.setBrush(QColor(255, 255, 255, int(30 + 220 * lit)))
+            p.drawEllipse(QPointF(cx + (c - (cols - 1) / 2) * pitch, cy + (r - (rows - 1) / 2) * pitch), d / 2, d / 2)
+    p.restore()
+
+
+def draw_dot_play(p, rect, bars, t):
+    """The triangle of a video, and its sound beside it."""
+    p.save()
+    p.setPen(Qt.PenStyle.NoPen)
+    pitch, rows = 5.0, 7
+    cols = max(12, int(rect.width() // pitch))
+    cx, cy = rect.center().x(), rect.center().y()
+    for c in range(cols):
+        loud = bars[min(len(bars) - 1, int((c - 6) / max(1, cols - 6) * len(bars)))] if bars and c >= 6 else 0.0
+        for r in range(rows):
+            if c < 4:
+                lit = 1.0 if abs(r - 3) <= 3 - c else 0.0
+            elif c < 6:
+                lit = 0.0
+            else:
+                lit = max(0.0, min(1.0, 0.45 + 3.4 * loud - abs(r - 3) + 0.5))
+            d = 3.5 * (0.62 + 0.38 * lit)
+            p.setBrush(QColor(255, 255, 255, int(30 + 220 * lit)))
+            p.drawEllipse(QPointF(cx + (c - (cols - 1) / 2) * pitch, cy + (r - (rows - 1) / 2) * pitch), d / 2, d / 2)
+    p.restore()
+
+
 def draw_dot_scope(p, rect, dx, shake):
     """What it sees through the scope: a ring and a cross that wander a little."""
     p.save()
@@ -321,6 +412,8 @@ _SIGNS = {
     "redbit": ("##", "##"),
     "wood": ("##", "#."),
     "drop": (".#.", "###", "###"),
+    "joy": ("#.#", "###", "#.#", "#.#"),
+    "shh": ("##.#.#.#", "#..#.#.#", ".#.###.#", "##.#.#..", "...#.#.#"),
     "halo": (".#####.", "#.....#", ".#####."),
 }
 _INK = {"W": QColor(250, 250, 252), "S": QColor(200, 202, 208), "D": QColor(128, 131, 140), "K": QColor(13, 13, 16)}
@@ -431,7 +524,7 @@ def _paint_robot(p, feet, cell, t, mood="idle", level=0.0, look=(0.0, 0.0), lean
         slot = [QColor(48, 210, 98) if abs(i - 2) <= level * 3.4 - 0.4 else _INK["D"] for i in range(5)]
     elif mood == "happy":
         slot = [QColor(48, 200, 92)] * 5
-    if pose is None or pose.act not in (*INSTRUMENTS[:4], "pad", "wheel", "cover", "boat", "plane", "heli"):  # those stand in front of it
+    if pose is None or pose.act not in (*INSTRUMENTS[:4], "pad", "wheel", "cover", "boat", "plane", "heli", "movie", "podcast"):  # those stand in front of it
         for i, c in enumerate(slot):
             block(4 + i, 5 + i, 9.3, 10.1, c)
 
@@ -484,6 +577,7 @@ INSTRUMENTS = ("drums", "guitar", "keys", "dj", "mic")
 MOVES = ("jump",)
 _WOOD, _GOLD, _DARK = QColor(214, 150, 84), QColor(255, 198, 64), QColor(44, 46, 54)
 _BLUE = QColor(64, 132, 255)
+_POP = QColor(255, 240, 204)
 _DESK, _SLEEVE = QColor(84, 88, 102), QColor(168, 173, 186)
 
 
@@ -588,7 +682,22 @@ def _paint_game(block, limb, pose, t, d):
     """What stands in front of the robot in a game. d: how far it is still below the floor."""
     white, shade, dim = _INK["W"], _INK["S"], _INK["D"]
     act = pose.act
-    if act == "pad":
+    if act == "movie":  # a striped bucket of popcorn
+        if pose.away > 0.55:
+            return  # it dances, the bucket stands on the floor somewhere
+        d = d + 5.0 * pose.away
+        for i in range(5):
+            block(2.0 + 1.8 * i, 3.8 + 1.8 * i, min(13.0, 9.2 + d), 13.0, RED if i % 2 == 0 else white)
+        for i, (x, y) in enumerate(((1.8, 8.5), (3.4, 7.9), (5.0, 8.4), (6.4, 7.7), (7.9, 8.3), (9.3, 7.9), (4.2, 7.2), (7.2, 7.1))):
+            block(x, x + 1.7, y + d, y + 1.5 + d, _POP if i % 3 else _GOLD)
+    elif act == "podcast":  # a studio microphone on its arm
+        limb(18.6, 13.0, 16.4, 8.6 + d, dim, 0.8, 8)
+        limb(16.4, 8.6 + d, 12.6, 9.6 + d, dim, 0.8, 7)
+        block(9.4, 12.8, 7.8 + d, 11.4 + d, _DARK)
+        for i in range(3):
+            block(9.8, 12.4, 8.3 + d + i, 8.8 + d + i, dim)
+        block(9.4, 12.8, 11.0 + d, 11.6 + d, RED if pose.mouth > 0.25 else _GOLD)
+    elif act == "pad":
         block(2.4, 10.6, 8.7 + d, 11.2 + d, _DARK)
         block(1.6, 3.8, 9.2 + d, 12.2 + d, _DARK)
         block(9.2, 11.4, 9.2 + d, 12.2 + d, _DARK)
@@ -651,7 +760,24 @@ def _paint_in_hand(block, limb, pose, t, d):
     act, (lx, ly), (rx, ry) = pose.act, *pose.hands
     if pose.prop < 0.3:
         return
-    if act == "wheel":
+    if act == "movie":  # 3D glasses, and a piece on its way to the mouth
+        block(1.2, 11.8, 3.0, 3.7, white)
+        block(1.6, 6.0, 3.6, 6.5, QColor(214, 44, 40))
+        block(7.0, 11.4, 3.6, 6.5, QColor(30, 120, 214))
+        block(6.0, 7.0, 3.6, 4.6, white)
+        if pose.snack == "samosa" and pose.away < 0.3:
+            crust, left = QColor(206, 142, 62), pose.left_over
+            for i in range(5):  # a triangle that gets smaller with every bite
+                if (4 - i) / 5.0 < left:
+                    block(rx - 0.6 - 0.6 * i, rx + 0.6 + 0.6 * i, ry - 4.9 + 0.9 * i, ry - 3.9 + 0.9 * i, crust if i % 2 else QColor(240, 184, 96))
+        elif pose.swing > 0.05 and pose.away < 0.3:
+            block(rx - 0.9, rx + 0.8, ry - 1.9, ry - 0.4, _POP)
+    elif act == "video":  # a cup with a straw
+        block(rx - 1.6, rx + 1.6, ry - 2.6, ry + 1.9, RED)
+        block(rx - 1.6, rx + 1.6, ry - 0.9, ry + 0.1, white)
+        block(rx - 1.9, rx + 1.9, ry - 3.2, ry - 2.5, white)
+        limb(rx + 0.2, ry - 3.2, rx - 1.0, ry - 5.6, shade, 0.5, 6)
+    elif act == "wheel":
         turn, tilt = pose.steer * 1.3, 0.75 * pose.steer
         shake = 0.18 * pose.speed * math.sin(t * 41.0)
         low, high = QColor(176, 34, 28), QColor(255, 110, 98)
@@ -982,6 +1108,9 @@ class Stage:
         # in games, see _game
         self.gaming = self.lamp = False
         self.yawn_now = 0.0
+        self.away = 0.0                    # how far the popcorn is put away
+        self.scene_now = ""                # the wave of a film, see film_scene
+        self.snack, self.left_over = "", 1.0
         self.wink = 0                      # -1 or 1: this eye is closed
         self.steer = self.swing = self.thumb = self.glow = self.pull = self.gallop = 0.0
         self.key = 0
@@ -1050,6 +1179,14 @@ class Stage:
     def knocked_out(self):
         return self.gaming and self._event == "down" and self._event_t < 4.6
 
+    def film_scene(self):
+        """(scene, seconds since it began): what the wave beside it shows while something is watched."""
+        e, q = self._event, self._event_t
+        for names, scene, long in ((("scare", "boom"), "bang", 1.5), (("laugh",), "laugh", 2.6), (("cry",), "sad", 4.0), (("cheer", "clap"), "cheer", 2.8)):
+            if e in names and q < long and not (scene == "sad" and self.scene_now in ("song", "scary")):  # the film went on
+                return scene, q
+        return self.scene_now, self._age
+
     def _game(self, g, hands, dt):
         """g: a vixie_games.GameMind. It says what is played; every movement here answers a sound or the player's hands."""
         if not self.gaming:
@@ -1067,14 +1204,17 @@ class Stage:
         hit = g.hits != self._hits
         if hit:
             self._hits, self._hit_t, self._side = g.hits, 0.0, -self._side
-            self.knob[1].impulse(-7.0 * g.hit)
+            self.knob[1].impulse(-7.0 * g.hit if act not in ("movie", "video", "podcast") else -1.5 * g.hit)
             if act not in ("cover", "wheel", "boat"):
-                self.squash.impulse(6.0 * g.hit)
+                self.squash.impulse((1.2 if act in ("movie", "video", "podcast") else 6.0) * g.hit)
         if g.events != self._events:
             self._events, self._event, self._event_t = g.events, g.event, 0.0
             if g.event == "down":
                 self.squash.impulse(18.0)
                 self.lift.impulse(16.0)
+            elif g.event == "scare":
+                self.lift.impulse(44.0)
+                self.squash.impulse(-10.0)
             elif g.event in ("boom", "roar"):
                 self.lift.impulse(38.0)
                 self.squash.impulse(-9.0)
@@ -1090,7 +1230,58 @@ class Stage:
         gaze, eyes, lids, lean, sag, signs = [0.0, 0.05], "", 0.0, 0.35 * steer, 0.0, []
         left, right = [-1.6, 9.8], [14.6, 9.8]
 
-        if act == "pad":
+        if act == "movie":  # hand into the bucket, up to the mouth, chew
+            q = (t + 0.6) % 3.6
+            up = smooth(q, 0.5, 1.0) * (1.0 - smooth(q, 1.5, 1.9))
+            self.swing = up * (1.0 - smooth(q, 1.35, 1.5))
+            left, right = [1.2, 10.8], [9.6 - 1.6 * up, 8.6 - 1.4 * up]
+            hide = min(1.0, max(0.0, (getattr(g, "tense", 0.0) - 0.30) * 3.0))  # frightening music: only the eyes look over the bucket
+            sag, lean = 0.95 * hide, 0.25 * math.sin(t * 0.6)
+            gaze = [0.35 * math.sin(t * 0.7) * (1.0 - hide), 0.05 - 0.2 * hide]
+            chew = 1.4 < q < 3.0 and hide < 0.3
+            sag += 0.10 * abs(math.sin(t * 9.0)) if chew else 0.0
+            if hide > 0.4:
+                eyes = "held"
+            # Every other round a samosa in three bites
+            self.snack = "samosa" if t % 43.2 > 28.8 and hide < 0.3 else ""
+            if self.snack:
+                right = [14.2 - 5.4 * up, 9.4 - 1.0 * up]
+            self.left_over = 1.0 - math.floor((t % 43.2 - 28.8 + 2.1) / 3.6) / 4.0 if self.snack else 1.0
+            song = getattr(g, "song", 0.0) > 4.0 and not (self._event_t < 1.6)
+            self.away = ease(self.away, 1.0 if song else 0.0, dt, 0.22)
+            if self.away > 0.4:  # a song in the film: it dances in its seat, glasses on
+                b = t * 2.0 * math.pi * 0.95
+                left, right = [-2.8, 4.8 + 2.6 * math.sin(b)], [15.8, 4.8 - 2.6 * math.sin(b)]
+                lean, sag, gaze = 1.9 * math.sin(b * 0.5), 0.35 * abs(math.sin(b)), [0.4 * math.sin(b * 0.5), -0.1]
+                eyes = "happy"
+                signs = [("note", -4.5 + 21.0 * i, -1.0 - 3.0 * ((t * 0.6 + 0.5 * i) % 1.0), 1.0 - (t * 0.6 + 0.5 * i) % 1.0) for i in range(2)]
+            self.scene_now = "song" if self.away > 0.4 else "scary" if hide > 0.4 else ""
+            slow = getattr(g, "slow", 0.0)
+            if slow > 45.0 and self.away < 0.3:  # nothing happens for a long time: it nods off, until something bangs
+                k = smooth(slow, 45.0, 49.0)
+                self.scene_now = "slow"
+                lids, lean, sag, eyes = 0.95 * k, 1.1 * k, 0.55 * k + 0.12 * math.sin(t * 1.4), ""
+                left, right, self.swing = [1.2, 10.8], [10.6, 10.6], 0.0
+                signs = [("z", 13.0 + 3.0 * ((t * 0.35 + 0.5 * i) % 1.0), -1.0 - 5.0 * ((t * 0.35 + 0.5 * i) % 1.0), k * (1.0 - (t * 0.35 + 0.5 * i) % 1.0)) for i in range(2)]
+            elif getattr(g, "talk", 0.0) > 0.35 and 9.0 < t % 57.0 < 11.4 and self.away < 0.2:  # psst, a quiet talk
+                self.swing, right, eyes = 0.0, [6.6, 7.4], "held"
+                self.scene_now = "shh"
+                signs = [("shh", 15.5, -2.4 - 0.3 * math.sin(t * 6.0), 1.0)]
+        elif act == "video":  # leans back with a drink
+            self.scene_now = ""
+            q = t % 6.4
+            sip = smooth(q, 3.4, 3.9) * (1.0 - smooth(q, 5.0, 5.5))
+            left, right = [-1.4, 10.4], [13.2 - 3.4 * sip, 9.4 - 0.2 * sip]
+            lean, gaze = -0.5 + 0.7 * sip + 0.2 * math.sin(t * 0.8), [0.45 * math.sin(t * 0.55) * (1.0 - sip), 0.05 + 0.3 * sip]
+            lids = 0.35 * sip
+        elif act == "podcast":  # talks along, nods, and moves its hand while it explains
+            self.scene_now = ""
+            talk = getattr(g, "talk", 0.0) * min(1.0, 1.6 * g.level)
+            wave = math.sin(t * 2.3) * math.sin(t * 0.9 + 1.0)
+            left, right = [-2.0 - 0.8 * talk * abs(wave), 9.6 - 3.4 * talk * max(0.0, wave)], [14.2, 9.9]
+            sag = 0.22 * talk * max(0.0, math.sin(t * 3.1))
+            lean, gaze = 0.4 + 0.5 * talk * math.sin(t * 1.3), [0.45 + 0.2 * math.sin(t * 0.6), 0.10]
+        elif act == "pad":
             self.steer = steer
             press = 0.5 * self.thumb + (0.0 if still else 0.25 * abs(math.sin(t * 7.0)) * g.level)
             left, right = [2.6, 10.6 - press], [10.4, 10.6 - (0.5 - press if not still else 0.0)]
@@ -1213,8 +1404,23 @@ class Stage:
         elif e == "boom" and q < 1.1:
             eyes = "held" if q < 0.6 else "squeeze"
             signs = self._burst("smoke", q, 1.1, 6.0, -2.0, 6)
-            if act not in ("cover", "wheel"):
+            if act not in ("cover", "wheel", "movie"):
                 left, right = [-2.8, 4.6], [15.8, 4.6]
+        elif e == "laugh" and q < 2.6:
+            eyes = "happy"
+            sag += 0.30 * abs(math.sin(q * 13.0)) * (1.0 - q / 2.6)
+            signs = [("joy", -4.6, 0.6 - 1.4 * q, 1.0 - q / 2.6), ("joy", 16.4, -0.4 - 1.2 * q, 1.0 - q / 2.6)]
+        elif e == "clap" and q < 2.6:
+            eyes, c = "happy", 0.5 + 0.5 * math.cos(q * 24.0)
+            left, right = [5.4 - 2.0 * c, 7.6], [7.6 + 2.0 * c, 7.6]
+        elif e == "scare" and q < 1.5:  # jumps, and the popcorn flies
+            eyes = "held"
+            left, right = [-2.8, 4.6], [15.8, 4.6]
+            if act == "movie":
+                signs = [("bit" if i % 2 else "goldbit", 6.0 + (i - 4) * (1.4 + 3.2 * q), 7.0 - 15.0 * q + 13.0 * q * q - (i % 3), 1.0 - q / 1.5) for i in range(9)]
+        elif e == "cry" and q < 4.0 and self.scene_now not in ("song", "scary"):
+            lids = max(lids, 0.45)
+            signs = [("drop", 2.6 if i else 10.2, 6.6 + 6.0 * ((q * 0.7 + 0.5 * i) % 1.0), 1.0 - (q * 0.7 + 0.5 * i) % 1.0) for i in range(2)]
         elif e == "roar" and q < 1.0:
             eyes = "held"
         elif e == "down" and q < 5.5:  # knocked out: it falls over, stars turn, then it shakes itself awake
@@ -1250,6 +1456,8 @@ class Stage:
         self._look_to(gaze, dt, 0.09)
         self.lids = ease(self.lids, lids, dt, 0.12)
         self.yawn, self.thing, self.mouth = (self.yawn_now if e == "phew" and q < 4.2 else 0.0), None, 0.0
+        if act == "podcast":
+            self.mouth = min(1.0, 1.5 * getattr(g, "talk", 0.0) * g.level) * (0.45 + 0.55 * abs(math.sin(t * 9.0) * math.sin(t * 5.3 + 1.0)))
         self.lean.set(max(-3.2, min(3.2, lean)))
         self.squash.set(max(-0.8, min(1.5, sag)))
         self._goal = [left, right]

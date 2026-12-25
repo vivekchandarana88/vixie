@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-APP_VERSION = "1.8.2"
+APP_VERSION = "1.9.0"
 REPO = "vivekchandarana88/vixie"
 
 FEED = f"https://raw.githubusercontent.com/{REPO}/main/version.json"

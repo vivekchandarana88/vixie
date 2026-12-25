@@ -16,7 +16,7 @@ import vixie_sounds
 import numpy as np
 
 from vixie_ears import GAME_GROUPS, USUAL, SoundTagger
-from vixie_games import Eye, GameMind
+from vixie_games import Eye, GameMind, path_of_process
 
 _ole = ctypes.WinDLL("ole32")
 _shell = ctypes.WinDLL("shell32")
@@ -459,9 +459,53 @@ def _exclusive_screen():
 
 
 def _fullscreen_app():
+    """Is the screen taken by something the partner must not disturb? A presentation, or a call in full screen.
+    Films and everything else in full screen keep it."""
     v = ctypes.c_int()
-    owned = _shell.SHQueryUserNotificationState(ctypes.byref(v)) == 0 and v.value in (3, 4)  # 3D game, presentation
-    return owned or _covers_screen(_user.GetForegroundWindow())
+    if _shell.SHQueryUserNotificationState(ctypes.byref(v)) == 0 and v.value in (3, 4):  # 3D game, presentation
+        return True
+    front = _user.GetForegroundWindow()
+    name = ctypes.create_unicode_buffer(64)
+    _user.GetClassNameW(front, name, 64)
+    return name.value == "screenClass" or _covers_screen(front) and vixie_sounds.in_a_call()  # PowerPoint's slide show
+
+
+_SESSIONS = _guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F")
+_CONTROL = _guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D")
+
+
+def _programs(output):
+    """The programs that make a sound on this device right now."""
+    found = set()
+    manager = output._activate(_SESSIONS)
+    try:
+        many = manager.get(5, [])
+        try:
+            n = ctypes.c_int()
+            many.call(3, [ctypes.POINTER(ctypes.c_int)], ctypes.byref(n))
+            for i in range(n.value):
+                one = many.get(4, [ctypes.c_int], i)
+                parts = [one]
+                try:
+                    parts.append(one.get(0, [_P], _METER))
+                    v, pid = ctypes.c_float(), wt.DWORD()
+                    parts[1].call(3, [ctypes.POINTER(ctypes.c_float)], ctypes.byref(v))
+                    if v.value > 0.002:
+                        parts.append(one.get(0, [_P], _CONTROL))
+                        parts[2].call(14, [ctypes.POINTER(wt.DWORD)], ctypes.byref(pid))
+                        path = path_of_process(pid.value) if pid.value else ""
+                        if path and not path.lower().endswith("audiodg.exe"):  # Windows itself, passing it on
+                            found.add(os.path.basename(path).lower())
+                except OSError:
+                    pass
+                finally:
+                    for c in parts:
+                        c.release()
+        finally:
+            many.release()
+    finally:
+        manager.release()
+    return found
 
 
 class Heard:
@@ -496,6 +540,9 @@ class MusicEar:
         self._thread = self._ears = None
         self._mind = None  # shared with the recogniser thread
         self.report = None  # called with an unexpected error
+        self.tune = self.talk = 0.0  # how much music and how much speech the last seconds held
+        self.sources = set()         # the programs that make a sound now
+        self.sounding = False
         self.game = None    # the vixie_games.Game in front, set by the UI; None: listen for music
         self.scene = None   # what happens in the game: a vixie_games.GameMind, while one is in front
 
@@ -549,7 +596,7 @@ class MusicEar:
                     print(f"[Game] Skipped a look at the screen ({e})")
             elif game is None:
                 eye = None
-            if isinstance(mind, GameMind) and game is not None and now - watched > self.GAME_WATCH and not self._blind:
+            if isinstance(mind, GameMind) and game is not None and not game.show and now - watched > self.GAME_WATCH and not self._blind:
                 try:
                     eye = eye or Eye()
                     scenes = eye.scene()
@@ -562,9 +609,14 @@ class MusicEar:
             if mind is not None and mind.quiet < 0.3 and mind.t > 1.0:
                 try:
                     if isinstance(mind, GameMind):
-                        mind.hear(tagger.groups(mind.recent, mind.rate, GAME_GROUPS), dt)
+                        found = tagger.groups(mind.recent, mind.rate, GAME_GROUPS)
+                        mind.hear(found, dt)
                     else:
-                        mind.character.hear(tagger.groups(mind.recent, mind.rate), dt)
+                        found = tagger.groups(mind.recent, mind.rate)
+                        mind.character.hear(found, dt)
+                    k = 1.0 - math.exp(-min(dt, 1.5) / 5.0)  # slowly: what kind of thing is playing
+                    self.tune += (max(found["music"], found.get("singing", 0.0)) - self.tune) * k
+                    self.talk += (found["speech"] - self.talk) * k
                 except Exception as e:
                     print(f"[Music] Recogniser skipped a look ({e})")
 
@@ -602,7 +654,7 @@ class MusicEar:
         _ole.CoInitializeEx(None, 0)
         outs, src, mind = [], None, None
         blank, real = 0.0, False  # real: this source has delivered actual sound
-        heard = silent = checked = fed = 0.0
+        heard = silent = checked = fed = asked = 0.0
         last = time.monotonic()
 
         def drop_source():
@@ -629,6 +681,14 @@ class MusicEar:
                         drop_source()
                     self.busy_screen = _fullscreen_app()
                 self._deaf = {k: v for k, v in self._deaf.items() if v > now}
+                if now - asked > 1.0:
+                    asked, who = now, set()
+                    for o in outs:
+                        try:
+                            who |= _programs(o)
+                        except Exception:  # only a hint: without it the title and the sound decide
+                            pass
+                    self.sources = who
                 playing = self._loudest(outs)
                 sound = any(o.id not in self._deaf for o in playing)
                 if real and mind is not None:
@@ -636,6 +696,7 @@ class MusicEar:
                 if not self.playing and now < vixie_sounds.busy_until:
                     sound = None  # that was vixie itself, no music
                 heard, silent = (heard, silent) if sound is None else (heard + dt, 0.0) if sound else (0.0 if silent > 0.6 else heard, silent + dt)
+                self.sounding = silent < self.STOP and heard > 0.3
                 if (self.busy_screen or game is not None) or silent > self.STOP:
                     self.playing = False
                 elif heard > self.START:
@@ -652,7 +713,7 @@ class MusicEar:
                             if game is None:
                                 mind = MusicMind(o.rate)
                             elif self.scene is None or self.scene.rate != o.rate:
-                                mind = self.scene = GameMind(o.rate, game.kind)
+                                mind = self.scene = game.mind(o.rate)
                             else:
                                 mind = self.scene  # the game was only silent for a moment: it remembers
                             self._mind = mind

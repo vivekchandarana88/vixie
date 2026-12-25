@@ -46,6 +46,12 @@ GAME_GROUPS = {
     "tools": (413, 414, 419, 431, 432, 360),
     "music": (132, 267, 276),
     "speech": (0, 1, 2, 3),
+    # films, videos and podcasts
+    "laugh": (13, 15, 16, 17, 18),
+    "clap": (58, 62),
+    "scream": (11,),
+    "cry": (19, 21, 22),
+    "scary": (276,),
 }
 _CHOSEN = sorted({c for g in (*GROUPS.values(), *GAME_GROUPS.values()) for c in g})
 

@@ -29,6 +29,7 @@
 !/vixie_ui.py
 !/store/
 !/vixie_update.py
+!/vixie_watch.py
 
 /store/*
 !/store/make_layout.py

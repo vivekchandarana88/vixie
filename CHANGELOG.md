@@ -1,5 +1,15 @@
 # What is new
 
+## 1.9.0
+
+- **The partner watches with you.** Films, videos and podcasts, in the browser, VLC and other players. It puts on 3D glasses, eats popcorn and a samosa, laughs along, claps, cheers, cries at sad scenes, hides from frightening music and jumps when something bangs. It dances in its seat when the film has a song, says "sh!" and nods off when nothing happens. With a podcast it talks into its own microphone.
+- **Every scene has its own wave:** a strip of film, an equaliser for a song, fireworks for cheering, a blast, a racing heartbeat, rain for a sad scene.
+- **It stays in full screen.** It used to leave for every film. Now it only leaves for presentations and for calls in full screen.
+- **A song stays a song.** vixie looks at which program makes the sound and at the title. Spotify is always music, and a film stays a film while its score plays.
+- **One partner, four moments: Music, Videos, Games, Free time.** The same names in Settings, in the right-click menu and on the website, each with its own switch.
+- **Move it and throw it onto the cross in every moment.** In a game hold **Ctrl + Alt** and drag. All other clicks still go to the game.
+- The right-click menu shows what fits: the four moments on the partner, the languages on the bubble you speak with.
+
 ## 1.8.2
 
 - **The partner now sees the game.** A small picture recogniser looks at the game about once a second: driving, on foot, aiming, in a helicopter, a sword, a boat, a menu. Before, it guessed from sounds and buttons. It works offline, and the pictures stay in memory.

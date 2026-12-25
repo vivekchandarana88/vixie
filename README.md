@@ -12,7 +12,8 @@
 - **Dictate anywhere.** Hold Alt and press Space, speak, then press Alt and Space again. vixie writes what you meant, without the "um" and the "sorry, I mean", and pastes it into the app you are using.
 - **English, Hindi and Gujarati**, mixed the way people really talk. Hinglish and Gujlish are written in Latin letters.
 - **An island that stays out of the way** at the top of your screen, and a panel with your transcript, the raw text and a short history.
-- **A music partner.** When something plays, a pixel robot dances to the beat. It hears whether someone sings and which instrument leads, then picks up the microphone, guitar, drums, keys or DJ desk. Without music it keeps you company: it watches your mouse, gets bored, has a cookie or falls asleep.
+- **A partner.** When music plays, a pixel robot dances to the beat. It hears whether someone sings and which instrument leads, then picks up the microphone, guitar, drums, keys or DJ desk. Without music it keeps you company: it watches your mouse, gets bored, has a cookie or falls asleep.
+- **It watches with you.** Popcorn, 3D glasses, laughter and frights with films, videos and podcasts, also in full screen. See [with films](#with-films).
 - **It plays along in games.** In a racing game it sits in a small car and steers with you, in a sword fight it swings a sword. It hears what happens, on your computer and without internet. See [in games](#in-games).
 - **A character you can play with.** Click the robot and it laughs, dances or falls in love. Click it too often and it gets angry. See [what it does](#the-robot).
 
@@ -48,6 +49,27 @@ Some Windows 11 computers only run apps from publishers that Microsoft already k
 
 <p align="center"><img src="docs/cross.gif" width="480" alt="The robot is dragged onto the cross and is gone. Called again, it waves"></p>
 
+### With films
+
+Start a film, a video or a podcast, in the browser, VLC or another player. The partner notices by itself.
+
+<p align="center"><img src="docs/films.gif" width="840" alt="The robot with a film: popcorn, a samosa, dancing, cheering, a bang, scary music, a sad scene, laughing, quiet, asleep, and with a video and a podcast"></p>
+
+| It hears or sees | It does |
+|---|---|
+| A film | 3D glasses, popcorn, now and then a samosa |
+| A song in the film | Dances in its seat |
+| Laughter, applause, cheering | Laughs, claps, cheers |
+| A bang, a scream | Jumps, the popcorn flies |
+| Frightening music, a sad scene | Hides behind the bucket, cries |
+| Nothing for a long time | Nods off |
+| A video | Leans back with a drink |
+| A podcast | Talks along into a microphone |
+
+- vixie looks at the program that makes the sound and at the title of its window. Only where the title says nothing, the sound decides.
+- Music stays music: with songs it only plays instruments and dances.
+- It leaves the screen to presentations and to calls in full screen.
+
 ### In games
 
 <p align="center"><img src="docs/drive.gif" width="600" alt="The robot sits in a small red car, leans into the bends, skids and crashes, and a road of dots bends beside it"></p>
@@ -70,7 +92,8 @@ Some Windows 11 computers only run apps from publishers that Microsoft already k
 - A game that is installed has to run as a **borderless window**. In exclusive full screen Windows shows nothing else on top.
 - The hotkeys are **Ctrl + Alt** + Space, Esc or Backspace in games, so that Alt and Space don't start a recording while you play.
 - When you lose a life it falls over, and after a long fight or a close call it wipes its forehead. vixie finds red messages like "WASTED" and "YOU DIED". Games that show it differently are not recognised yet.
-- **Settings → Partner** says when it comes: **Music**, **Game mode**, **Free time**. Leave only Game mode on, and it comes only for games.
+- **Settings → Partner** says when it comes: **Music**, **Videos**, **Games**, **Free time**. Leave only Games on, and it comes only for games.
+- To move it in a game, or to throw it onto the cross, hold **Ctrl + Alt** and drag. All other clicks go to the game.
 
 Every movement has a small sound. **Settings → Sounds** turns them all off. They are never heard over your music or in a game, and not while another program uses the microphone, so your meetings stay quiet.
 
@@ -93,7 +116,7 @@ All but Tab and the single Esc can be changed under Keys, also the key you hold.
 ## Your privacy
 
 - Your **voice** is recorded only between start and stop. The recording goes to Google's Gemini with your own key, and Google's terms apply to it. vixie does not store it.
-- The **music partner** listens to what your computer plays, never to the microphone. It works on your computer, and nothing is stored or sent.
+- The **partner** listens to what your computer plays, never to the microphone. It works on your computer, and nothing is stored or sent.
 - The **glass** needs a picture of what is behind it. It stays in memory. You can hide vixie from screenshots and recordings in Settings.
 - The **update check** reads one small file from GitHub when vixie starts. You can turn it off in Settings.
 - Your **API key** is stored on your computer in `%APPDATA%\vixie\config.json`, as plain text.
@@ -125,6 +148,7 @@ python -m venv .venv
 | `dynamic_island.py` | The app: island, panel, dictation |
 | `vixie_keys.py` | What each key press means |
 | `vixie_games.py` | Which game is in front, and what happens in it |
+| `vixie_watch.py` | Films, videos and podcasts: what is watched, and what happens in it |
 | `vixie_eyes.py` | What the picture of a game shows, on numpy |
 | `vixie_sounds.py` | The small sounds, made from numbers |
 | `vixie_ui.py` | Liquid glass, controls, icons, the robot |

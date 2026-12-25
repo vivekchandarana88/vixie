@@ -19,7 +19,7 @@ What stays on your computer
 
 - Recordings are kept in memory only, and are gone after the text has arrived. Without internet vixie keeps
   the last ones for about three minutes and sends them when the connection is back.
-- The music partner listens to the sound your computer plays, never to the microphone. The sound is
+- The partner listens to the sound your computer plays, never to the microphone. The sound is
   examined in memory. It is not stored and not sent.
 - In games vixie looks at the name of the program in front, and in a browser at the title of the open tab, listens to the sound of the computer in the same way,
   and notices the game controller, the arrow keys, W A S D, Shift and the right mouse button, to see whether you
@@ -27,6 +27,9 @@ What stays on your computer
   see what is going on: driving, walking, aiming, a menu, the message of a lost life. In a browser it does this
   only while the open tab is a game. All of this stays in memory. Nothing is stored or sent, and it never reads the
   game's files or memory.
+- To tell films, videos, podcasts and music apart, vixie looks at which program makes a sound and at the window
+  titles of browsers, media players and meeting apps. It keeps them in memory for as long as they play. Nothing
+  is stored or sent. It does not look at the picture of what you watch, apart from the glass effect.
 - To keep quiet in your calls, vixie looks in Windows whether another program is using the microphone right now.
   It does not learn what is said.
 - The glass effect uses a picture of the screen area behind vixie. It stays in memory.

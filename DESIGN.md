@@ -1,6 +1,6 @@
 ---
 name: vixie design system
-version: 1.2.0
+version: 1.3.0
 made_for: vixie, its website, and anything that should look like it
 color:
   ink: "#FFFFFF"            # text and icons, always with one of the alphas below
@@ -184,7 +184,7 @@ Every movement is a spring: *response* is how fast, *damping* is how much it bou
 | **Dropdown** | A pill that opens a rounded dark list. Rows are 34 high, the highlight follows the pointer |
 | **Card** | Corner 26, title 16, light edge line |
 | **Status** | A 7 px dot and one lowercase word: "ready", "listening 0:04" |
-| **Wave** | A grid of dots, 9 high. Resting: one breathing line. Listening: follows the voice. Thinking: a bump sweeping from side to side |
+| **Wave** | A grid of dots, 9 high. Resting: one breathing line. Listening: follows the voice. Thinking: a bump sweeping from side to side. With films every scene has its own: a film strip, an equaliser for a song, fireworks for cheering, a blast, a racing heartbeat, rain |
 | **Island** | A black-glass pill at the top centre for things happening right now. It grows for more content and shrinks away when done |
 | **Message** | A small pill with an icon and two or three words. The more there is left to do, the longer it stays: done 1.2 s, your turn 4 s, a problem 4 s. It waits while the mouse is on it |
 | **Cross** | A round drop of glass with a cross. It comes up below something that is being dragged and swells when it is close. Letting go there puts the thing away |
@@ -217,6 +217,21 @@ WWWWWW.WWWSSS
 - Ready: it looks around and blinks. Listening: the knobs bounce and the slot glows red with the voice. Thinking: it looks up. Done: smiling eyes, green slot.
 - Always draw it with sharp square pixels, at whole-number sizes. Never smooth, tilt, outline or recolour it.
 - One robot per view. It is a character, not a pattern.
+
+### Its four moments
+
+The partner joins in at four moments: **Music, Videos, Games, Free time**. The same four words, in this order, everywhere: in the settings, the right-click menu and on the website. Each has its own switch.
+
+| Moment | What it does |
+|---|---|
+| Music | Plays the instrument that leads, or dances. Nothing else |
+| Videos | 3D glasses and popcorn. It feels what the scene feels. A microphone for podcasts |
+| Games | Does what the player does: drives, aims, flies, falls over |
+| Free time | Its moods, see below |
+
+- The same gestures in every moment: drag moves it, the cross switches it off, a click plays with it, a right-click shows the switches.
+- Speaking is not a moment of the partner. That bubble always sits at the top centre.
+- The moments never mix: a song never brings popcorn, and a film score never brings a guitar.
 
 ### Its moods
 

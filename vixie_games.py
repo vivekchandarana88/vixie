@@ -139,9 +139,13 @@ def judge(path, window_class, covers, exclusive, windows_knows):
 class Game:
     """soft: a game in a browser tab. It leaves the computer free, and the hotkeys and clicks stay as they are."""
     __slots__ = ("name", "kind", "exclusive", "soft")
+    show = full = False
 
     def __init__(self, name, kind, exclusive=False, soft=False):
         self.name, self.kind, self.exclusive, self.soft = name, kind, exclusive, soft
+
+    def mind(self, rate):
+        return GameMind(rate, self.kind)
 
     def __eq__(self, other):
         return isinstance(other, Game) and (self.name, self.kind, self.exclusive, self.soft) == (other.name, other.kind, other.exclusive, other.soft)
@@ -179,11 +183,13 @@ def _windows_list():
 def _path_of(hwnd):
     pid = wt.DWORD(0)
     _user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-    if not pid.value:
-        return ""
-    if pid.value in _paths:
-        return _paths[pid.value]
-    path, h = "", _kernel.OpenProcess(0x1000, False, pid.value)  # may only ask for the name, nothing else
+    return path_of_process(pid.value) if pid.value else ""
+
+
+def path_of_process(number):
+    if number in _paths:
+        return _paths[number]
+    path, h = "", _kernel.OpenProcess(0x1000, False, number)  # may only ask for the name, nothing else
     if h:
         buf, size = ctypes.create_unicode_buffer(600), wt.DWORD(600)
         if _kernel.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
@@ -191,7 +197,7 @@ def _path_of(hwnd):
         _kernel.CloseHandle(h)
     if len(_paths) > 200:
         _paths.clear()
-    _paths[pid.value] = path
+    _paths[number] = path
     return path
 
 
