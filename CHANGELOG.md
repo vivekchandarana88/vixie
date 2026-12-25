@@ -1,5 +1,12 @@
 # What is new
 
+## 1.9.7
+
+- **It fires only when the game fires.** vixie needs both: you press, and right after it the game answers with the sound of a shot. A knife, an empty gun, a menu or being knocked out no longer make it shoot. The same goes for swords, punches, bows, magic and digging, with the mouse and with every attack button of a controller.
+- **New: Install updates by itself**, in Settings, off at first. vixie waits until nobody needs it, and tries each version only once.
+- vixie watches live streams with you: friends in Discord, Kick, Facebook Live, Rooter, Loco and esports sites.
+- **Fixed:** an advert on Spotify could count as a podcast.
+
 ## 1.9.6
 
 - **Liquid glass in every game.** When a game began, vixie often changed to a simple clear glass and stayed there, also on fast computers. Its first look at the screen takes longer, and vixie took that for a slow computer. Now the glass always bends what is behind it. A slow computer only gets fewer pictures a second.

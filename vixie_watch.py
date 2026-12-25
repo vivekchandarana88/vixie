@@ -29,7 +29,8 @@ AUDIO_FILE = re.compile(r"(?i)\.(mp3|flac|wav|m4a|aac|ogg|opus|wma|aiff?|ape)\b"
 VIDEO_FILE = re.compile(r"(?i)\.(mp4|mkv|avi|mov|webm|wmv|m4v|mpe?g|ts|m2ts|flv|3gp|vob|ogv|rmvb|divx)\b")
 FILM_FILE = re.compile(r"(?i)(\b(19[3-9]\d|20[0-4]\d)\b.*\b(2160|1080|720|480)[pi]\b|\b(2160|1080|720)[pi]\b|blu-?ray|bdrip|brrip|web-?(dl|rip)|hdrip|dvdrip|x26[45]|h\.?26[45]|hevc|\bs\d{1,2}[ ._-]?e\d{1,3}\b|\b(imax|remux|yify|yts|extended cut|director'?s cut)\b|\(\s*(19[3-9]\d|20[0-4]\d)\s*\))")
 FILM_SITES = re.compile(r"(?i)(\bnetflix\b|prime video|disney\s?(\+|plus)|\b(jio)?hotstar\b|\bjiocinema\b|\bsonyliv\b|\bzee5\b|\bhulu\b|\bhbo\b|\bmax\b(?= *$)|paramount\+|peacock|apple tv|crunchyroll|\bmubi\b|\btubi\b|pluto tv|rakuten tv|\bvoot\b|\bmxplayer\b|mx player|\bplex\b|jellyfin|stremio|\bviki\b)")
-VIDEO_SITES = re.compile(r"(?i)(\byoutube\b(?! music)|\bvimeo\b|\btwitch\b|dailymotion|\bbilibili\b|\btiktok\b|\bted talks?\b|\brumble\b|\budemy\b|\bcoursera\b|\bskillshare\b|\bkhan academy\b|\bnebula\b|\bfacebook watch\b)")
+VIDEO_SITES = re.compile(r"(?i)(\byoutube\b(?! music)|\bvimeo\b|\btwitch\b|dailymotion|\bbilibili\b|\btiktok\b|\bted talks?\b|\brumble\b|\budemy\b|\bcoursera\b|\bskillshare\b|\bkhan academy\b|\bnebula\b|\bfacebook watch\b|\bfacebook live\b|\blive\b.*\| facebook\b|\bon kick\b|\bkick\b(?= *$)|\bkick\.com\b|\brooter\b|\bloco\b(?= *$)|\btrovo\b|\besports\b.*\b(live|watch|vods?)\b|\b(live|watch)\b.*\besports\b)")
+FRIENDS = re.compile(r"(?i)[\u2019']s? (stream|screen)$")  # somebody shares a game or a film in Discord
 MUSIC_SITES = re.compile(r"(?i)(youtube music|\bspotify\b|soundcloud|\bdeezer\b|\btidal\b|apple music|amazon music|jiosaavn|\bgaana\b|bandcamp|\bwynk\b|last\.fm|radio garden|\bmixcloud\b)")
 POD_WORDS = re.compile(r"(?i)(\bpod-?casts?\b|\bpodcaster\b|\bjoe rogan\b|\bjre\b|\bhuberman\b|\blex fridman\b|\bthe ranveer show\b|\bepisode\s*#?\d+|\bep\.?\s*#?\d+\b.*\b(with|ft|feat|on)\b|\binterview\b|\bin conversation\b|\baudiobook\b|\btalk show\b)")
 SONG_WORDS = re.compile(r"(?i)(official (\w+ )?(music )?(video|audio|visuali[sz]er|lyric)|\blyrics?\b|\blyrical\b|\bmusic video\b|\bfull (song|album)\b|\b(official|title|video) song\b|\bsongs?\b|\bremix\b|\bmashup\b|\bjukebox\b|\bplaylist\b|\bkaraoke\b|\bcover\b(?= (by|song|version)|\))|\blo-?fi\b|\b(live|unplugged) (at|in|from|session)\b|\bnon-?stop\b|\bdj (set|mix)\b|\binstrumental\b|\bvevo\b|\bfeat\.|\bft\.|\bbeats to\b|\bsoundtrack\b|\bost\b|\baudio\b(?= *(\)|\]|- youtube|$)))")
@@ -57,10 +58,14 @@ def clean(title):
 def kind_of(exe, title):
     """song, movie, video, podcast, talk (a meeting: leave it alone), or None. 'video?' and 'song?' may still be changed by the sound."""
     base, t = _base(exe), clean(title)
+    if base.startswith("discord") and FRIENDS.search((title or "").strip()):
+        return "video"
     if _named(base, MEETINGS) or TALKING.search(t):
         return "talk"
     if _named(base, POD_APPS):
         return "podcast"
+    if _named(base, MUSIC_APPS) and re.fullmatch(r"(?i)\W*(advertisement|spotify( free| premium)?|werbung|anuncio|publicité)\W*", title or ""):
+        return "song"  # an advert between two songs, however much somebody talks
     if _named(base, MUSIC_APPS):
         return "song?"  # Spotify has podcasts as well: long talk without music gives them away
     if _named(base, FILM_APPS):

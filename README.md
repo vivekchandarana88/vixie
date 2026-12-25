@@ -69,7 +69,7 @@ You drive, it drives.
 | When | vixie |
 |---|---|
 | You drive | Steers with your controller or keys |
-| You shoot | Shoots, the moment you press |
+| You shoot | Shoots, when your gun really goes off |
 | You aim | Closes one eye |
 | You fly | Has its own helicopter |
 | A fight | Sword, bow, fists, or cover |
@@ -119,7 +119,7 @@ Don't click it five times.
    If it says **"Smart App Control blocked an app"** instead, see [below](#smart-app-control).
 3. vixie asks for a Google Gemini key. You can create one for free at [Google AI Studio](https://aistudio.google.com/api-keys).
 
-vixie tells you when there is a new version. **Settings → Check for updates** installs it.
+vixie tells you when there is a new version. **Settings → Check for updates** installs it, or switch on **Install updates by itself**.
 
 ### Smart App Control
 
@@ -146,7 +146,7 @@ All but Tab and the single Esc can be changed under Keys, also the key you hold.
 - Your **voice** is recorded only between start and stop. While the window "Mic and speaker" is open, vixie also opens the microphone to show its level, and keeps nothing. The recording goes to Google's Gemini with your own key, and [Google's terms](https://ai.google.dev/gemini-api/terms) apply. **With a free key, Google may use it to improve its products, and people there may review it.** So don't dictate secrets with a free key. vixie itself does not store your voice.
 - To join in with **music, videos and games**, vixie listens to what your computer plays, never to the microphone. This runs on your computer, and nothing is stored or sent.
 - The **glass** needs a picture of what is behind it. It stays in memory. You can hide vixie from screenshots and recordings in Settings.
-- The **update check** reads one small file from GitHub when vixie starts. You can turn it off in Settings.
+- The **update check** reads one small file from GitHub when vixie starts, and every six hours if it installs updates by itself. You can turn it off in Settings.
 - Your **API key** is stored on your computer in `%APPDATA%\vixie\config.json`, as plain text.
 
 The full [privacy policy](PRIVACY.md) is short.

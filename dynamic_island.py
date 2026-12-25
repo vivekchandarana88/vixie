@@ -463,6 +463,18 @@ def keys_down():
     return {vk for vk in MODIFIERS if user32.GetAsyncKeyState(vk) & 0x8000}
 
 
+class _LastInput(ctypes.Structure):
+    _fields_ = [("size", ctypes.c_uint), ("ticks", ctypes.wintypes.DWORD)]
+
+
+def seconds_idle():
+    """How long nobody has touched the mouse or the keyboard."""
+    last = _LastInput(ctypes.sizeof(_LastInput), 0)
+    if not user32.GetLastInputInfo(ctypes.byref(last)):
+        return 0.0
+    return (kernel32.GetTickCount() - last.ticks & 0xFFFFFFFF) / 1000
+
+
 def when_pressed(ticks):
     """The moment a key really went down, on the clock of time.monotonic(). On a busy computer vixie hears of it later,
     and a key that is held would then look like a second press."""
@@ -728,6 +740,7 @@ class LiquidGlassIsland(QWidget):
         self.hands = vixie_games.Hands()
         self._button_moved.connect(self._answer_at_once)
         self.hands.moved = self._button_moved.emit  # comes from another thread
+        self._updating = self._quitting = False
         self._hurry = 0.0  # draw every picture until then: the player just did something
         self._grabbable = False
         self._watcher, self._watch_at = vixie_watch.Watcher(), 0.0
@@ -932,6 +945,22 @@ class LiquidGlassIsland(QWidget):
                 self._init_gemini()
             if self._settings_win is not None:
                 self._settings_win._sync_live_ui()
+
+    def _nobody_needs_it(self):
+        """Nobody speaks, plays, watches, types or has a window of vixie open: a good moment to be away for half a minute."""
+        return not (self.is_recording or self.is_processing or self._asking_key or self.game is not None or self._dragging
+                    or self._settings_win is not None and self._settings_win.isVisible() or vixie_sounds.in_a_call() or seconds_idle() < 60.0)
+
+    def _update_when_idle(self, info):
+        if self._quitting or self._updating or not self.settings.get("auto_update"):
+            return
+        if not self._nobody_needs_it():
+            QTimer.singleShot(20000, lambda: self._update_when_idle(info))
+            return
+        self._updating = True
+        self.settings["auto_tried"] = info["version"]
+        _save_vixie_settings(self.settings)
+        _install_update_async(self, info, lambda: self.ui_q.put(("update_failed", info)))
 
     def ask_devices(self):
         """The window with the microphone and the speaker."""
@@ -1397,6 +1426,8 @@ class LiquidGlassIsland(QWidget):
                     scene.quiet = 9.0
             if not self.game.show:  # nothing to do with the keys while somebody watches a film
                 self.hands.read(dt, scene.act in ("wheel", "plane", "heli", "boat"))
+            if not self.game.show:
+                scene.wake = self._button_moved.emit  # a shot is drawn the moment it is heard
             scene.play(self.hands, dt)
             self.stage.step(self.ear.heard, dt, None, scene, self.hands)
             self._scene = scene
@@ -2013,8 +2044,13 @@ class LiquidGlassIsland(QWidget):
                 self._up_to_date = payload is None
                 if self._settings_win is not None:
                     self._settings_win.show_update_state()
-                if payload:
+                if payload and self.settings.get("auto_update") and self.settings.get("auto_tried") != payload["version"]:
+                    self._update_when_idle(payload)
+                elif payload:
                     _show_update_toast(self, payload)
+            elif ev == "update_failed":
+                self._updating = False
+                _show_update_toast(self, payload)  # then by hand
             elif ev == "installing":
                 # vixie closes itself. The installer only finds a vixie.exe that it is allowed to close, and an
                 # old vixie left open would keep the new one from starting.
@@ -2821,6 +2857,8 @@ DEFAULT_VIXIE_SETTINGS = {
     "music_locked": False,
     "hide_from_capture": False,
     "check_updates": True,
+    "auto_update": False,
+    "auto_tried": "",  # the version that was installed by itself: only one try, never a circle
     "music_partner": True,
     # when the partner comes: with music, in games, and in its free time
     "with_music": True,
@@ -2843,7 +2881,7 @@ def _makes_sense(name, value):
         return any(value == key for key, _text in choices[name])
     if name == "ui_size":
         return value in UI_SIZES
-    if name in ("microphone", "speaker"):
+    if name in ("microphone", "speaker", "auto_tried"):
         return isinstance(value, str) and len(value) < 200
     if name == "island_pos":
         return value is None or (isinstance(value, list) and len(value) == 2 and all(isinstance(v, (int, float)) for v in value))
@@ -3956,11 +3994,21 @@ class _VixieSettingsWindow(LiquidWindow):
         row.addWidget(self.auto_upd_toggle)
         d.addLayout(row)
         row = _QHBoxLayout()
+        self.self_upd_toggle = self.add_control(PixelToggle())
+        self.self_upd_toggle.setAccessibleName("Install updates by itself")
+        self.self_upd_toggle.toggled.connect(self._on_self_update_toggled)
+        self.self_upd_label = _label("Install updates by itself")
+        row.addWidget(self.self_upd_label, 1)
+        row.addWidget(self.self_upd_toggle)
+        d.addLayout(row)
+        row = _QHBoxLayout()
         row.setSpacing(ui(8))
         self.upd_btn = self.add_control(PixelButton("Check for updates", "refresh", height=40))
         self.upd_btn.clicked.connect(self._on_update_btn_clicked)
         if IN_STORE:
             self.auto_upd_toggle.hide()
+            self.self_upd_toggle.hide()
+            self.self_upd_label.hide()
             self.upd_btn.hide()
             start = self.add_control(PixelButton("Start with Windows", "power", height=40))
             start.setToolTip("Opens the list of startup apps, where you can switch vixie on")
@@ -4223,7 +4271,7 @@ class _VixieSettingsWindow(LiquidWindow):
     def sync_from_island(self):
         s = self.island.settings
         widgets = (self.size_combo, *self.when_toggles.values(), self.sounds_toggle, self.mode_combo_main, self.bg_toggle,
-                   self.auto_paste_toggle, self.on_top_toggle, self.hide_cap_toggle, self.lock_toggle, self.music_toggle, self.auto_upd_toggle)
+                   self.auto_paste_toggle, self.on_top_toggle, self.hide_cap_toggle, self.lock_toggle, self.music_toggle, self.auto_upd_toggle, self.self_upd_toggle)
         for w in widgets:
             w.blockSignals(True)
         self.size_combo.setCurrentIndex(max(0, self.size_combo.findData(s.get("ui_size", 100))))
@@ -4233,6 +4281,7 @@ class _VixieSettingsWindow(LiquidWindow):
         self.music_toggle.setChecked(bool(s.get("music_partner", True)))
         self.lock_toggle.setChecked(bool(s.get("music_locked", False)))
         self.auto_upd_toggle.setChecked(bool(s.get("check_updates", True)))
+        self.self_upd_toggle.setChecked(bool(s.get("auto_update")))
         self.mode_combo_main.setCurrentIndex(self.island.mode_idx)
         self.bg_toggle.setChecked(bool(s.get("run_in_background", True)))
         self.auto_paste_toggle.setChecked(bool(s.get("auto_paste", True)))
@@ -4354,7 +4403,23 @@ class _VixieSettingsWindow(LiquidWindow):
 
     def _on_auto_update_toggled(self, checked):
         self.island.settings["check_updates"] = bool(checked)
+        if not checked:
+            self._follow(self.self_upd_toggle, "auto_update", False)  # nothing to install without looking
         self.island._apply_settings()
+
+    def _on_self_update_toggled(self, checked):
+        self.island.settings["auto_update"] = bool(checked)
+        if checked:
+            self._follow(self.auto_upd_toggle, "check_updates", True)
+            if self.island._available_update:
+                self.island._update_when_idle(self.island._available_update)
+        self.island._apply_settings()
+
+    def _follow(self, toggle, name, on):
+        self.island.settings[name] = on
+        toggle.blockSignals(True)
+        toggle.setChecked(on)
+        toggle.blockSignals(False)
 
     def _on_bg_toggled(self, checked):
         self.island.settings["run_in_background"] = bool(checked)
@@ -4524,11 +4589,20 @@ if __name__ == "__main__":
     win = LiquidGlassIsland()
     app._vixie_island = win
     QTimer.singleShot(150, _show_startup_toast)
-    QTimer.singleShot(30, win.open_settings)
+    if win.settings.get("auto_tried") == APP_VERSION:  # back after updating itself: no window in the middle of the work
+        win.settings["auto_tried"] = ""
+        _save_vixie_settings(win.settings)
+        QTimer.singleShot(1800, lambda: _show_vixie_toast(f"Updated to {APP_VERSION}", 3000))
+    else:
+        QTimer.singleShot(30, win.open_settings)
     if not load_gemini_api_key():
         QTimer.singleShot(700, win.ask_api_key)
     if win.settings.get("check_updates", True) and not IN_STORE:
         QTimer.singleShot(3000, lambda: _check_for_updates_async(win))
+    if not IN_STORE:  # many computers are never switched off
+        win._look_again = QTimer(win)
+        win._look_again.timeout.connect(lambda: win.settings.get("check_updates", True) and win.settings.get("auto_update") and _check_for_updates_async(win))
+        win._look_again.start(6 * 3600 * 1000)
     if not IN_STORE:  # a minute later, so an installer that has just opened vixie is done
         QTimer.singleShot(60000, lambda: threading.Thread(target=vixie_update.tidy, daemon=True).start())
     app.exec()

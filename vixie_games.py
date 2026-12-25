@@ -264,6 +264,8 @@ STAYS = {"wheel": 7.5, "cover": 7.0, "horse": 4.0, "plane": 6.0, "heli": 5.0, "b
 SEATS = ("wheel", "plane", "heli", "boat")
 ON_FOOT = ("open", "western", "shooter", "sword", "magic", "build", "any")
 AIMS = {"open": "aim", "western": "aim", "shooter": "aim", "archer": "bow"}  # what holding the left trigger aims
+# How long after the press the game has to answer with a sound, seconds. A bow answers when the button is let go
+ANSWERS = {"sword": 0.40, "gloves": 0.35, "pick": 0.40, "bow": 0.35, "wand": 0.70}
 ENOUGH = 0.16   # evidence an act needs
 HOLD = 2.5      # seconds an act lasts at least
 # Events: sound, how clear it must be, seconds until the same can happen again
@@ -311,7 +313,17 @@ class GameMind:
         self.seen = {}                    # what the pictures show, each 0..1, calmed over the last looks
         self.place = ""                   # the clear winner: an act, "foot", "menu", or "" while unsure
         self._place_age = 99.0
-        self._clicks, self._fire_t, self._held = None, 0.0, 0.0
+        self._clicks, self._fire_t = None, 0.0
+        # A press alone is no shot: with a knife in the hand, an empty gun, in a menu or knocked out nothing is fired.
+        # So a shot is a press and, right after it, the bang of the game itself
+        self.clock, self.wake = time.perf_counter, None  # wake: called when a bang is heard
+        self.bang, self._bang_done, self._press, self._waiting = -9.0, -9.0, -9.0, -9.0
+        self.gun = 0.5                    # is there a gun in the player's hands? 0..1
+        self._env = np.zeros(14, np.float32)
+        self._half = None                 # a loud moment at the very end of a piece of sound
+        self._loud = [(-9.0, 0.0)]        # the last second of loudness: (when, how loud)
+        self._pressed = 0
+        self._asks, self._was_held = [], False  # presses the game has not answered yet: (when, how loud it was before)
         self._aimed = False
         self.shooting, self._shoot_left = False, 0.0  # the player fires, without looking through the sights
 
@@ -346,16 +358,44 @@ class GameMind:
     def _attack(self, hands, dt):
         """The robot strikes or fires in the moment the button goes down, not when the sound arrives."""
         self._fire_t += dt
-        self._held = self._held + dt if hands.attack else 0.0
-        new = 0 if self._clicks is None else hands.clicks - self._clicks  # all presses since the last picture, however short
-        self._clicks = hands.clicks
+        presses = hands.clicks + (getattr(hands, "others", 0) if self.act in ANSWERS and self.act != "bow" else 0)
+        new = 0 if self._clicks is None else max(0, presses - self._pressed)  # all presses since the last picture, however short
+        self._clicks, self._pressed = hands.clicks, presses
         if self.place in ("menu", *SEATS) or self.act in SEATS or self.act not in ("aim", "gun", "cover", "sword", "gloves", "pick", "bow", "wand"):
             return
-        # A gun goes on firing while the button is really held (a click takes up to 0.2 s), as long as the game is loud: an
-        # empty one is silent
-        burst = self._held > 0.24 and self.act in ("aim", "gun") and self._fire_t > 0.11 and (self.t == 0.0 or self.level > 0.18)
-        if new > 0 or burst:
-            self.hits, self.hit, self._fire_t, self._since_hit = self.hits + max(1, new), 1.0, 0.0, 0.0
+        if self.act not in ANSWERS:
+            self._asks, self._was_held = [], hands.attack
+            return  # guns: see _shots
+        now, wait = self.clock(), ANSWERS[self.act]
+        went = self._was_held and not hands.attack if self.act == "bow" else new > 0
+        self._was_held = hands.attack
+        if went or self.act == "bow" and new > 0 and not hands.attack:
+            before = [v for at, v in self._loud if now - 0.30 < at < now - 0.02]
+            self._asks = (self._asks + [(now, float(np.median(before)) if before else 0.0)])[-6:]
+        self._asks = [a for a in self._asks if now - a[0] < wait + 0.12]
+        if self._asks:
+            at, before = self._asks[0]
+            answer = max((v for t, v in self._loud if at < t < at + wait), default=0.0)
+            # Louder than just before. A game without any sound cannot answer, there the press has to do
+            if answer > 1.45 * before + 0.03 * self._peak or self.t == 0.0 or self.quiet > 8.0:
+                self._asks.pop(0)
+                self.hits, self.hit, self._fire_t, self._since_hit = self.hits + 1, 1.0, 0.0, 0.0
+
+    def _shots(self, hands, dt):
+        """True in the moment the player's own gun goes off."""
+        now, bang = self.clock(), self.bang
+        if self._clicks is not None and hands.clicks != self._clicks:
+            self._press = now
+        self.gun = min(0.5, self.gun + dt / 16.0) if self.gun < 0.5 else self.gun
+        if bang > self._bang_done and bang > self._press - 0.03 and (hands.attack or bang - self._press < 0.25) and now - bang < 0.4:
+            self._bang_done = bang
+            if self.gun >= 0.5:
+                return True
+            self._waiting = now  # after a knife: only when the recogniser says that it was a gun
+        if self._waiting > 0.0 and self.gun >= 1.0 and now - self._waiting < 0.9:
+            self._waiting = -9.0
+            return True
+        return False
 
     def play(self, hands, dt):
         """What the player's hands say, with every picture."""
@@ -413,7 +453,8 @@ class GameMind:
             self._on_foot = 8.0 if self._walk_t > 0.5 or self.aiming or self.proof["cover"] > 0.25 else 0.0 if hands.raw_gas > 0.35 and self.proof["cover"] < 0.12 else max(0.0, self._on_foot - dt)
             # With the mouse the right button only aims. On a controller the same trigger is the brake of a car: look twice
             patience = 0.8 if what != "aim" else 0.28 if self.pad and self.kind != "shooter" else 0.0 if self.kind == "shooter" else 0.06
-            self._aim_t = self._aim_t + dt if hands.aim and not seated and (what == "aim" or self.pad) else 0.0
+            gun = what != "aim" or self.gun >= 0.5 or self.place == "aim"  # a knife has no sights
+            self._aim_t = self._aim_t + dt if hands.aim and gun and not seated and (what == "aim" or self.pad) else 0.0
             stays = 4.0 if what != "aim" else 1.4 if self.pad and self.kind != "shooter" else 0.30
             if self._aim_t > patience:
                 self._aim_left, self._aimed = stays, True
@@ -422,9 +463,10 @@ class GameMind:
                     self._aim_left = 1.2  # only a short tap: in many games the sights stay up then
                 self._aimed, self._aim_left = False, max(0.0, self._aim_left - dt)
             self.aiming = self._aim_left > 0.0
-            armed = what == "aim" and not seated and (self.kind == "shooter" or self.proof["cover"] > 0.20 or self.place == "aim")
-            fires = hands.attack or self._clicks is not None and hands.clicks != self._clicks
-            self._shoot_left = 0.9 if armed and fires else max(0.0, self._shoot_left - dt)
+            fired = self._shots(hands, dt) and what == "aim" and not seated
+            self._shoot_left = 0.9 if fired else max(0.0, self._shoot_left - dt)
+            if fired:
+                self.hits, self.hit, self._since_hit = self.hits + 1, 1.0, 0.0
             self.shooting = self._shoot_left > 0.0 and not seated and not self.aiming
             if self.aiming and self.act != what:
                 self.act, self.age = what, 0.0
@@ -480,7 +522,8 @@ class GameMind:
         self.quiet = self.quiet + dt if rms < 1.5e-4 else 0.0
         self._peak = max(self._peak * 0.5 ** (dt / 12.0), rms, 1e-3)
         now = (rms / self._peak) ** 0.7
-        if now > 0.5 and now > self.usual * 1.55 + 0.06 and self._since_hit > 0.22:
+        self._listen(x, dt)
+        if now > 0.5 and now > self.usual * 1.55 + 0.06 and self._since_hit > 0.22 and self.act not in ("aim", "gun", *ANSWERS):
             self.hits, self.hit, self._since_hit = self.hits + 1, min(1.0, now), 0.0
         self.usual += (now - self.usual) * (1.0 - math.exp(-dt / 0.9))
         self.level += (now - self.level) * (1.0 - math.exp(-dt / (0.04 if now > self.level else 0.18)))
@@ -490,8 +533,58 @@ class GameMind:
             db = 20.0 * math.log10(float(mag[c].max()) / (self._peak * self.SIZE * 0.25) + 1e-6) + 0.5 * i
             self.bars[i] = max(self.bars[i] * fall, min(1.0, max(0.0, (db + 36.0) / 40.0)) ** 1.5)
 
+    def _listen(self, x, dt):
+        """Is there a bang in the newest sound? Loud at once, and with a thump: the swish of a knife has none."""
+        hop = max(1, int(self.rate * 0.004))
+        n = len(x) // hop
+        if not n:
+            return
+        new = np.sqrt((x[:n * hop].reshape(n, hop) ** 2).mean(axis=1) + 1e-12)
+        env = np.concatenate((self._env, new)).astype(np.float32)
+        end = self.clock()
+        self._loud = [q for q in self._loud if q[0] > end - 1.1] + [(end - (n - i) * 0.004, float(v)) for i, v in enumerate(new) if i % 2 == 0]
+        if self._asks and self.wake is not None and new.max() > 1.45 * self._asks[0][1] + 0.03 * self._peak:
+            self._wake_up()
+        half, self._half = self._half, None
+        if half is not None and self._thump(np.concatenate((half[1], x))[:1024]):
+            self.bang = half[0]
+            self._wake_up()
+        for i in range(len(self._env), len(env)):
+            when = end - (len(env) - i) * 0.004
+            if when - self.bang < 0.055 or env[i] < 0.30 * self._peak or env[i] < 1.8 * env[i - 12:i - 1].mean() + 2e-3:
+                continue
+            a = (i - len(self._env)) * hop
+            if len(x) - a < 640:  # too little of it is here to judge: the next piece of sound decides
+                self._half = when, x[a:].copy()
+                break
+            if self._thump(x[a:a + 1024]):
+                self.bang = when
+                self._wake_up()
+        self._env = env[-14:]
+
+    def _thump(self, piece):
+        """A shot has weight below 500 Hz, a blade in the air has none."""
+        power = np.abs(np.fft.rfft(piece * np.hanning(len(piece)))) ** 2
+        return power[:max(2, int(500 * len(piece) / self.rate))].sum() > 0.10 * power.sum()
+
+    def _wake_up(self):
+        try:
+            if self.wake is not None:
+                self.wake()
+        except RuntimeError:
+            self.wake = None  # vixie is closing
+
+    def _hands_full(self, shot):
+        """The recogniser has listened too: was the last press a gun? It answers late, but it knows the sound."""
+        since = self.clock() - self._press
+        if shot >= 0.20 and since < 1.3:
+            self.gun = 1.0
+        elif shot < 0.10 and 0.30 < since < 1.0:
+            self.gun = max(0.0, self.gun - 0.40)
+
     def hear(self, found, dt):
         """found: score 0..1 of each group in vixie_ears.GAME_GROUPS."""
+        self._hands_full(found.get("shot", 0.0))
         dt = min(dt, 1.5)
         self.age += dt
         if self.t > 2.0 and float(np.sqrt(np.mean(self.recent * self.recent))) < 0.10 * self._peak:
@@ -568,7 +661,7 @@ class _Buttons(threading.Thread):
 
     def run(self):
         h, pad = self.hands, _Pad()
-        fire = aim = None
+        fire, aim, faces = None, None, 0
         while time.monotonic() - self.asked < 1.0:
             down = _user.GetAsyncKeyState
             f, a, slot = bool(down(0x01) & 0x8000), bool(down(0x02) & 0x8000), h._slot
@@ -579,6 +672,11 @@ class _Buttons(threading.Thread):
             news = f != fire or a != aim
             if f and not fire:
                 h.clicks += 1
+            face = pad.buttons & 0xE000 if slot is not None else 0  # B, X, Y: every game uses them differently, its sound decides
+            if face & ~faces:
+                h.others += 1
+                news = True
+            faces = face
             if a and not aim:
                 h._aim_at, h.tapped = time.monotonic(), False
             elif aim and not a:
@@ -601,6 +699,7 @@ class Hands:
         self.pad = self.aim = self.typing = self.attack = self.paused = False
         self._pause_down = False
         self.clicks = 0        # how often the attack was pressed so far
+        self.others = 0        # B, X and Y of a controller
         self.tapped = False    # the last aiming was only a short tap
         self.moved = None      # called by the watcher the moment a button moves
         self._watch, self._fire, self._aims, self._aim_at = None, False, False, 0.0

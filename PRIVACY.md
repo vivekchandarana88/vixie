@@ -13,7 +13,7 @@ What leaves your computer
    Without an API key nothing is sent. With a key, vixie also sends the word "ok" to Gemini when you connect
    the key and each time it starts, to check the key and to be ready faster.
    You can end this at any time: Settings > API key > Remove key.
-2. The update check. When vixie starts, it reads one small file from GitHub to see whether there is a newer
+2. The update check. When vixie starts, and every six hours if it installs updates by itself, it reads one small file from GitHub to see whether there is a newer
    version. No information about you is added to the request; like every website, GitHub sees your internet
    address. You can turn this off in Settings > Updates. The version from the Microsoft Store does not do
    this check, because the Store keeps it up to date.
