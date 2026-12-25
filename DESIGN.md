@@ -1,6 +1,6 @@
 ---
 name: vixie design system
-version: 1.4.0
+version: 1.4.1
 made_for: vixie, its website, and anything that should look like it
 color:
   ink: "#FFFFFF"            # text and icons, always with one of the alphas below
@@ -168,6 +168,7 @@ Every movement is a spring: *response* is how fast, *damping* is how much it bou
 | wobble | Glass after a drag, the robot | 0.46 | 0.30 | `var(--t-wobble) var(--s-wobble)` |
 
 - **Appear:** from 90% size and 10 px lower, to full size, while fading in. **Leave:** the same way back, without a bounce.
+- **On the web, glass stands still.** Only what is inside it glides in, from 36 px lower, while fading in. A browser works out the whole bending again for every step of a glass that grows or fades, and scrolling freezes.
 - **Change of content:** the old picture melts into the new one in 0.30 s. Never cut.
 - **Idle:** at most one quiet movement, such as a breathing dot or the robot blinking.
 - If the person asked for less motion (`prefers-reduced-motion`), use fades only: no sliding, no bounce, no ripple.
@@ -436,16 +437,16 @@ body::after {
 /* Status dot */
 .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
 
-/* Things come into view with class "here" */
-.rise { opacity: 0; transform: translateY(10px) scale(.9); }
-.rise.here {
+/* What is inside comes into view with class "here". The glass itself stands still: never scale or fade it */
+.rise > * { opacity: 0; transform: translateY(36px); }
+.rise.here > * {
   opacity: 1;
   transform: none;
-  transition: opacity .3s, transform var(--t-appear) var(--s-appear);
+  transition: opacity .7s cubic-bezier(.2, .7, .2, 1), transform 1s cubic-bezier(.16, 1, .3, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rise { transform: none; }
+  .rise > * { transform: none; }
   .btn, .btn:hover, .btn:active { scale: none; transition: background-color .2s; }
 }
 ```
