@@ -1,5 +1,13 @@
 # What is new
 
+## 1.8.2
+
+- **The partner now sees the game.** A small picture recogniser looks at the game about once a second: driving, on foot, aiming, in a helicopter, a sword, a boat, a menu. Before, it guessed from sounds and buttons. It works offline, and the pictures stay in memory.
+- Braking no longer brings out the sniper, and neither does the map. Aiming a gun out of the car keeps you in the car.
+- The rifle, the sword and the fists move the moment you press the button.
+- Games vixie does not know by name are understood better, because it looks at what happens.
+- **Fixed:** the reaction to "WASTED" and "YOU DIED" did not work in 1.8.1.
+
 ## 1.8.1
 
 - **It knows when you really drive.** Traffic sounds like your own car, so on foot in GTA the partner sat in a car. Now your hands decide too: the gas held down, or W with short taps on A and D.

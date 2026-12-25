@@ -16,6 +16,8 @@ import time
 
 import numpy as np
 
+from vixie_eyes import SIZE, SceneEyes, cover
+
 # --------------------------------------------------------------------------- which game
 # Part of the program's name -> kind of game. The kind only says what is likely; the sound decides.
 KNOWN = {
@@ -215,7 +217,7 @@ def front_game(covers_screen, exclusive):
 ACTS = ("pad", "wheel", "sword", "bow", "wand", "gloves", "cover", "aim", "horse", "plane", "heli", "ball", "pick", "boat")
 LIKELY = {
     "racing": ("wheel", {"wheel": 3.0}),
-    "open": ("pad", {"wheel": 1.5, "cover": 1.2, "plane": 1.2, "heli": 1.5, "boat": 0.8, "gloves": 0.4}),
+    "open": ("pad", {"wheel": 1.5, "cover": 1.2, "plane": 1.2, "heli": 1.5, "boat": 0.8, "gloves": 0.4, "ball": 0.3}),
     "western": ("pad", {"horse": 2.0, "cover": 1.4, "gloves": 0.4, "boat": 0.5}),
     "shooter": ("cover", {"cover": 2.5, "wheel": 0.9, "heli": 0.9, "plane": 0.7}),
     "sword": ("sword", {"sword": 2.5, "bow": 1.6, "horse": 1.6, "wand": 0.7}),
@@ -289,12 +291,55 @@ class GameMind:
         self.aiming = False
         self._gas_t = self._walk_t = self._aim_t = self._run_t = 0.0
         self._turns, self._turned = 0.0, False
+        self._on_foot = 8.0
         self._aim_left = 0.0
         self.danger = 0.0                 # how much is going on: shots, bangs, crashes
         self._fight_t = self._calm_t = 0.0
         self._hurt = False
         self._safe_t = 99.0               # seconds since it was knocked out
         self._phew_wait = 0.0
+        self.seen = {}                    # what the pictures show, each 0..1, calmed over the last looks
+        self.place = ""                   # the clear winner: an act, "foot", "menu", or "" while unsure
+        self._place_age = 99.0
+        self._firing, self._fire_t = False, 0.0
+
+    def watch(self, scenes, dt):
+        """scenes: what one look at the picture says, see vixie_eyes. Pictures decide where one is; sounds only help."""
+        likely = LIKELY[self.kind][1]
+        scenes = dict(scenes)
+        scenes["menu"] = scenes.get("menu", 0.0) + scenes.pop("down", 0.0)
+        if self.kind != "any":  # the kind of game is known: a knight's game has no aeroplanes
+            for n in scenes:
+                if likely.get(n, 0.0) <= 0.0 and n not in ("foot", "menu") and not (n == "aim" and (AIMS.get(self.kind) == "aim" or self.kind in ("build", "boat"))):
+                    scenes[n] *= 0.03
+            total = sum(scenes.values()) or 1.0
+            scenes = {n: v / total for n, v in scenes.items()}
+        k = 1.0 - math.exp(-min(dt, 3.0) / 1.1) if self.seen and self._place_age < 6.0 else 1.0
+        self.seen = {n: self.seen.get(n, 0.0) + (v - self.seen.get(n, 0.0)) * k for n, v in scenes.items()}
+        self._place_age = 0.0
+        best = max(self.seen, key=self.seen.get)
+        if self.seen[best] > 0.55:
+            self.place = best
+        elif self.seen.get(self.place, 0.0) < 0.30:
+            self.place = ""
+        here = "foot" if self.place == "aim" else self.place
+        usual = LIKELY[self.kind][0]
+        if here in self.proof and (likely.get(here, 0.0) > 0.0 or self.kind == "any") and not self.aiming:
+            if self.act != here and self.age > 0.8:
+                self.act, self.age = here, 0.0
+        elif here == "foot" and self.kind in ON_FOOT and self.act in SEATS:
+            self.driving = 0.0
+            self.act, self.age = usual, 0.0
+
+    def _attack(self, hands, dt):
+        """The robot strikes or fires in the moment the button goes down, not when the sound arrives."""
+        self._fire_t += dt
+        held = hands.attack and self.place not in ("menu", *SEATS) and self.act not in SEATS
+        first, self._firing = held and not self._firing, held
+        if not held or self.act not in ("aim", "cover", "sword", "gloves", "pick", "bow", "wand"):
+            return
+        if first or self.act == "aim" and self._fire_t > 0.17 and self.proof["cover"] > 0.25:
+            self.hits, self.hit, self._fire_t, self._since_hit = self.hits + 1, 1.0, 0.0, 0.0
 
     def play(self, hands, dt):
         """What the player's hands say, with every picture."""
@@ -318,20 +363,42 @@ class GameMind:
             if self._turns < 1.2 and not self.driving:
                 self._gas_t = min(self._gas_t, 2.4)
         self.driving = max(0.0, self.driving - dt)
+        self._place_age += dt
+        if hands.paused:  # the next look says whether a menu opened or closed
+            self.place, self._aim_t, self._aim_left = "menu", 0.0, 0.0
+        if self._place_age > 6.0:
+            self.place = ""
+        if self.pad and self.place in SEATS and self._walk_t > 1.0 and self.kind in ON_FOOT and max(self.seen.get(a, 0.0) for a in SEATS) < 0.85:
+            self.place = "foot"  # just got out, the car is still in the picture
+            for a in SEATS:
+                self.seen[a] = 0.4 * self.seen.get(a, 0.0)
+            if self.act in SEATS:
+                self.act, self.age = LIKELY[self.kind][0], 0.0
+        if self.place in SEATS:
+            self.driving = max(self.driving, 3.0)
+        elif self.place not in ("", "menu"):
+            self.driving = self._gas_t = 0.0
         if self._gas_t > (0.6 if self.driving else 2.6):
             self.driving = 14.0
         if self._walk_t > 2.0:
             self.driving = 0.0
         if self.kind in AIMS:
             what = AIMS[self.kind]
-            seated = self.act in SEATS or self.driving > 0.0 and self.proof["wheel"] > 0.10
-            self._aim_t = self._aim_t + dt if hands.aim and not seated and (what == "aim" or self.pad) else 0.0
+            if self.place:
+                seated = self.place in SEATS or self.place == "menu"
+            else:  # brake and aim are the same button: only who was on foot just now, or shoots, can aim
+                seated = self.act in SEATS or self.driving > 0.0 and self.proof["wheel"] > 0.10 or self.pad and self._on_foot <= 0.0
+            seated = seated or self.proof["heli"] > 0.6  # the triggers of a helicopter
+            self._on_foot = 8.0 if self._walk_t > 0.5 or self.aiming or self.proof["cover"] > 0.25 else 0.0 if hands.raw_gas > 0.35 and self.proof["cover"] < 0.12 else max(0.0, self._on_foot - dt)
+            fires = hands.attack and self.proof["cover"] > 0.20 and what == "aim"
+            self._aim_t = self._aim_t + dt if (hands.aim or fires) and not seated and (what == "aim" or self.pad) else 0.0
             self._aim_left = (1.4 if what == "aim" else 4.0) if self._aim_t > (0.28 if what == "aim" else 0.8) else max(0.0, self._aim_left - dt)
             self.aiming = self._aim_left > 0.0
             if self.aiming and self.act != what:
                 self.act, self.age = what, 0.0
             elif self.act == "aim" and not self.aiming:
                 self.act, self.age = ("cover" if self.proof["cover"] > ENOUGH or self.kind == "shooter" else LIKELY[self.kind][0]), 0.0
+        self._attack(hands, dt)
 
     def see(self, down, hurt):
         """What the screen says: the big red message of a lost life, and red edges when it is close to that."""
@@ -414,11 +481,17 @@ class GameMind:
                     weight[a] = 0.0
             if self.act == "wheel" and self.proof["heli"] < 0.85:
                 weight["heli"] = 0.0  # the police is above the car
+        if self.place:
+            for a in SEATS:
+                if a != self.place and (self.kind in ON_FOOT or self.place in SEATS):
+                    weight[a] = 0.0
+            if self.place in weight and (likely.get(self.place, 0.0) > 0.0 or self.kind == "any"):
+                weight[self.place] = max(weight[self.place], 1.5 * self.seen[self.place])
         self._relief(found, dt)
         best = max(weight, key=weight.get)
         now, clear = weight.get(self.act, 0.0), weight[best] > ENOUGH
-        if self.aiming:
-            pass  # the hands decide
+        if self.aiming or self.place == "menu":
+            pass  # the hands decide, and a menu changes nothing
         elif self.age > HOLD:
             if clear and best != self.act and (self.act == usual or weight[best] > 1.25 * now):
                 self.act, self.age = best, 0.0
@@ -455,7 +528,8 @@ class Hands:
     def __init__(self):
         self.steer = self.gas = self.brake = 0.0
         self.pressed = 0       # how many buttons were pressed so far
-        self.pad = self.aim = self.typing = False
+        self.pad = self.aim = self.typing = self.attack = self.paused = False
+        self._pause_down = False
         self.raw_gas = self.raw_brake = self.forward = 0.0
         self.keys_forward = self.keys_turn = self.sprint = False
         self._look = 0.0
@@ -503,6 +577,9 @@ class Hands:
         self.keys_forward, self.keys_turn, self.sprint = down(0x57, 0x26), down(0x41, 0x44, 0x25, 0x27), down(0x10)
         self.typing = self.keys_forward or self.keys_turn or down(0x53)
         self.aim = brake > 0.5 or down(0x02)  # left trigger, right mouse button
+        pause = down(0x1B) or p is not None and bool(p.buttons & 0x0010)  # Esc or Start
+        self.paused, self._pause_down = pause and not self._pause_down, pause
+        self.attack = gas > 0.5 or down(0x01) or p is not None and bool(p.buttons & 0x0200)  # right trigger or bumper, left button
         if steering and abs(steer) < 0.05 and gas < 0.05:
             steer = steer or float(down(0x44, 0x27)) - float(down(0x41, 0x25))
             gas, brake = max(gas, float(down(0x57, 0x26))), max(brake, float(down(0x53, 0x28)))
@@ -513,16 +590,26 @@ class Hands:
 
 
 # --------------------------------------------------------------------------- the end of a life
+# Own handles: other parts of vixie describe the same Windows functions differently, and that must not mix
+_gdi = ctypes.WinDLL("gdi32")
+_own_user = ctypes.WinDLL("user32")
+_own_user.GetDC.restype = ctypes.c_void_p
+for _f in (_gdi.CreateCompatibleDC, _gdi.CreateDIBSection, _gdi.SelectObject):
+    _f.restype = ctypes.c_void_p
+
+
 class Eye:
     """Looks at a tiny copy of the screen about once a second, in memory only: is there the big red message most games
     show when a life is lost ("WASTED", "YOU DIED"), or red edges because it is close to that?"""
     W, H = 96, 54
+    bubble = None  # where vixie itself is on the screen: x, y, width, height
 
     def __init__(self):
+        self._scenes = None
         self._down = self._n = 0
         self._usual = None
 
-    def grab(self, whole=False):
+    def grab(self, whole=False, size=None):
         """The middle of the game's window, or the whole of it, as a tiny picture. None when that is not possible."""
         rect = wt.RECT()
         hwnd = _user.GetForegroundWindow()
@@ -531,13 +618,11 @@ class Eye:
         x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
         if w < 600 or h < 400:
             return None
-        gdi = ctypes.windll.gdi32
-        for f in (gdi.CreateCompatibleDC, gdi.CreateDIBSection, gdi.SelectObject):
-            f.restype = ctypes.c_void_p
-        _user.GetDC.restype = ctypes.c_void_p
-        screen = ctypes.c_void_p(_user.GetDC(None))
+        W, H = size or (self.W, self.H)
+        gdi = _gdi
+        screen = ctypes.c_void_p(_own_user.GetDC(None))
         mem = ctypes.c_void_p(gdi.CreateCompatibleDC(screen))
-        head = (ctypes.c_int * 10)(40, self.W, -self.H, 1 | 32 << 16)
+        head = (ctypes.c_int * 10)(40, W, -H, 1 | 32 << 16)
         bits = ctypes.c_void_p()
         bmp = ctypes.c_void_p(gdi.CreateDIBSection(mem, head, 0, ctypes.byref(bits), None, 0))
         try:
@@ -545,18 +630,21 @@ class Eye:
                 return None
             old = ctypes.c_void_p(gdi.SelectObject(mem, bmp))
             px, py, pw, ph = (x, y, w, h) if whole else (x + w // 4, y + int(h * 0.36), w // 2, int(h * 0.28))
-            gdi.SetStretchBltMode(mem, 3 if whole else 4)  # 4 mixes all pixels, so thin letters are not lost
-            ok = gdi.StretchBlt(mem, 0, 0, self.W, self.H, screen, px, py, pw, ph, 0x00CC0020)
+            gdi.SetStretchBltMode(mem, 3 if whole and not size else 4)  # 4 mixes all pixels, so thin letters are not lost
+            ok = gdi.StretchBlt(mem, 0, 0, W, H, screen, px, py, pw, ph, 0x00CC0020)
             gdi.GdiFlush()
-            raw = (ctypes.c_ubyte * (self.W * self.H * 4)).from_address(bits.value)
-            found = np.frombuffer(raw, np.uint8).reshape(self.H, self.W, 4)[:, :, 2::-1].astype(np.float32) if ok else None
+            raw = (ctypes.c_ubyte * (W * H * 4)).from_address(bits.value)
+            found = np.frombuffer(raw, np.uint8).reshape(H, W, 4)[:, :, 2::-1].astype(np.float32) if ok else None
             gdi.SelectObject(mem, old)
+            if found is not None and size and self.bubble:
+                bx, by, bw, bh = self.bubble
+                cover(found, ((bx - x) / w, (by - y) / h, (bx + bw - x) / w, (by + bh - y) / h))
             return found
         finally:
             if bmp.value:
                 gdi.DeleteObject(bmp)
             gdi.DeleteDC(mem)
-            _user.ReleaseDC(None, screen)
+            _own_user.ReleaseDC(None, screen)
 
     @staticmethod
     def message(a):
@@ -598,6 +686,13 @@ class Eye:
         hurt = now > 34.0 and now > self._usual + 26.0
         self._usual += (now - self._usual) * (0.01 if hurt else 0.08)
         return hurt
+
+    def scene(self):
+        """What kind of moment the game shows, or None."""
+        if self._scenes is None:
+            self._scenes = SceneEyes()
+        found = self.grab(True, (SIZE, SIZE))
+        return None if found is None else self._scenes.scenes(found)
 
     def look(self):
         """(lost a life, close to it). Every third look is for the edges."""

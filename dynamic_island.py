@@ -1209,6 +1209,9 @@ class LiquidGlassIsland(QWidget):
         self._game_left = 0.0
         if game != self.game:
             self._set_game(game)
+        if self.game is not None:
+            r = self._pill_rect()
+            vixie_games.Eye.bubble = (r.x() - 6, r.y() - 6, r.width() + 12, r.height() + 12) if self.isVisible() else None
         if self._in_game() and self.isVisible() and not self._clear_glass and capture_cost() > 0.055:
             self._clear_glass = True  # a slow computer: clear glass, which costs nothing
             self._apply_win32_flags()

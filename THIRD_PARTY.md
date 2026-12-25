@@ -6,6 +6,7 @@
 | [Qt 6](https://www.qt.io) | LGPL 3 |
 | [Geist Pixel](https://github.com/vercel/geist-font), Copyright 2026 The Geist Project Authors | SIL Open Font License 1.1, see `fonts/OFL.txt` |
 | [YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet) weights, Copyright 2019 The TensorFlow Authors | Apache 2.0, see `models/NOTICE.txt` |
+| [TinyCLIP](https://github.com/wkcn/TinyCLIP) weights, Copyright Microsoft Corporation | MIT, see `models/NOTICE.txt` |
 | [NumPy](https://numpy.org) | BSD 3-Clause |
 | [python-sounddevice](https://python-sounddevice.readthedocs.io) and PortAudio | MIT |
 | [pyperclip](https://github.com/asweigart/pyperclip) | BSD 3-Clause |

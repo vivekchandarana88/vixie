@@ -522,6 +522,8 @@ class MusicEar:
 
     LOOK = 0.25       # seconds between looks of the recogniser
     GAME_SEE = 0.75   # seconds between tiny looks at the screen in a game: is a life lost?
+    GAME_WATCH = 1.2  # seconds between looks at what the picture shows: driving, aiming, a menu ...
+    _blind = False
     GAME_LOOK = 0.40  # in a game: it needs the computer more than vixie does
 
     def _recognise(self):
@@ -532,7 +534,7 @@ class MusicEar:
             print(f"[Music] Sound recogniser unavailable ({e}); dancing without instruments")
             return
         last = seen = time.monotonic()
-        eye = None
+        eye, watched = None, last
         while self._on:
             time.sleep(self.LOOK if self.scene is None else self.GAME_LOOK)
             mind, now = self._mind, time.monotonic()
@@ -547,6 +549,16 @@ class MusicEar:
                     print(f"[Game] Skipped a look at the screen ({e})")
             elif game is None:
                 eye = None
+            if isinstance(mind, GameMind) and game is not None and now - watched > self.GAME_WATCH and not self._blind:
+                try:
+                    eye = eye or Eye()
+                    scenes = eye.scene()
+                    if scenes:
+                        mind.watch(scenes, now - watched)
+                except Exception as e:
+                    self._blind = True  # sounds and hands go on without it
+                    print(f"[Game] The picture recogniser is off ({e})")
+                watched = now
             if mind is not None and mind.quiet < 0.3 and mind.t > 1.0:
                 try:
                     if isinstance(mind, GameMind):

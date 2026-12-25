@@ -63,13 +63,13 @@ Some Windows 11 computers only run apps from publishers that Microsoft already k
 | Helicopters | Sits in its own helicopter |
 | Anything else | Plays with a gamepad |
 
-- The name of the game says what is likely, the sound and your hands decide. It drives when you hold the gas, and aims while you hold the aim button. Sirens, crashes, squealing tyres, explosions, cheering and roars get their own reaction.
-- vixie listens to the sound of the computer, reads the game controller, the driving keys and the aim button, and looks at the screen. It reads nothing from the game's memory and puts nothing into the game. It works without internet.
+- The name of the game says what is likely, a small picture recogniser sees what is going on: driving, walking, aiming, flying, a menu. Your buttons set the moment, sounds add to it. Sirens, crashes, squealing tyres, explosions, cheering and roars get their own reaction.
+- vixie listens to the sound of the computer, reads the game controller, the driving keys and the aim button, and looks at a small picture of the game about once a second. It reads nothing from the game's memory and puts nothing into the game. It works without internet.
 - **Games in the browser** work too, on Poki, CrazyGames and other game sites. The title of the tab says which kind of game it is.
 - It stays light: the glass looks at the screen at most 20 times a second beside a game, the robot is drawn 30 times a second, and every click goes to the game. On a slow computer the glass becomes clear and costs nothing.
 - A game that is installed has to run as a **borderless window**. In exclusive full screen Windows shows nothing else on top.
 - The hotkeys are **Ctrl + Alt** + Space, Esc or Backspace in games, so that Alt and Space don't start a recording while you play.
-- When you lose a life it falls over, and after a long fight or a close call it wipes its forehead. For this vixie looks at a tiny picture of the screen about once a second. It finds red messages like "WASTED" and "YOU DIED". Games that show it differently are not recognised yet.
+- When you lose a life it falls over, and after a long fight or a close call it wipes its forehead. vixie finds red messages like "WASTED" and "YOU DIED". Games that show it differently are not recognised yet.
 - **Settings → Partner** says when it comes: **Music**, **Game mode**, **Free time**. Leave only Game mode on, and it comes only for games.
 
 Every movement has a small sound. **Settings → Sounds** turns them all off. They are never heard over your music or in a game, and not while another program uses the microphone, so your meetings stay quiet.
@@ -125,6 +125,7 @@ python -m venv .venv
 | `dynamic_island.py` | The app: island, panel, dictation |
 | `vixie_keys.py` | What each key press means |
 | `vixie_games.py` | Which game is in front, and what happens in it |
+| `vixie_eyes.py` | What the picture of a game shows, on numpy |
 | `vixie_sounds.py` | The small sounds, made from numbers |
 | `vixie_ui.py` | Liquid glass, controls, icons, the robot |
 | `vixie_music.py` | Beat, tempo and the sound your computer plays |

@@ -23,8 +23,9 @@ What stays on your computer
   examined in memory. It is not stored and not sent.
 - In games vixie looks at the name of the program in front, and in a browser at the title of the open tab, listens to the sound of the computer in the same way,
   and notices the game controller, the arrow keys, W A S D, Shift and the right mouse button, to see whether you
-  drive, walk or aim. About once a second it looks at a tiny picture of the game's window (96 x 54 dots) for the
-  message of a lost life. All of this stays in memory. Nothing is stored or sent, and it never reads the
+  drive, walk or aim. About once a second it looks at a small picture of the game's window (224 x 224 dots) to
+  see what is going on: driving, walking, aiming, a menu, the message of a lost life. In a browser it does this
+  only while the open tab is a game. All of this stays in memory. Nothing is stored or sent, and it never reads the
   game's files or memory.
 - To keep quiet in your calls, vixie looks in Windows whether another program is using the microphone right now.
   It does not learn what is said.
