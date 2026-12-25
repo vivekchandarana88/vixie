@@ -1,4 +1,4 @@
-"""Recognises singing and instruments with YAMNet, Google's small sound classifier.
+"""Recognises singing, instruments and the sounds of games with YAMNet, Google's small sound classifier.
 
 Runs fully on this computer, on plain numpy: the network is a stack of 27 simple convolutions, so it needs
 no AI runtime. Weights: YAMNet by the TensorFlow Authors, Apache License 2.0 (models/yamnet.npz holds the
@@ -22,7 +22,31 @@ GROUPS = {
 # Usual score (log10) of each instrument group in any music. The network says "music" loudly and names
 # instruments quietly, so an instrument counts by how far it rises above what it always scores.
 USUAL = {"drums": -3.06, "guitar": -3.26, "keys": -2.82, "dj": -2.65}
-_CHOSEN = sorted({c for g in GROUPS.values() for c in g})
+# The sounds of games, only looked at while a game is in front
+GAME_GROUPS = {
+    "engine": (294, 300, 301, 309, 310, 320, 337, 338, 342, 343, 345, 346, 347),
+    "skid": (306, 307),
+    "crash": (463, 464, 472),
+    "siren": (316, 317, 318, 319, 390),
+    "shot": (421, 422, 423, 425),
+    "boom": (420, 424, 426, 427, 430),
+    "blade": (478, 434, 466),
+    "swing": (453,),
+    "arrow": (452,),
+    "punch": (454, 461, 460),
+    "horse": (82, 83),
+    "crowd": (61, 62, 64),
+    "referee": (35, 396),
+    "air": (329, 330, 331, 332, 333, 334),
+    "water": (282, 295, 298, 299, 439),
+    "steps": (46, 48),
+    "fire": (292, 293, 281),
+    "roar": (74, 104, 105),
+    "tools": (413, 414, 419, 431, 432, 360),
+    "music": (132, 267, 276),
+    "speech": (0, 1, 2, 3),
+}
+_CHOSEN = sorted({c for g in (*GROUPS.values(), *GAME_GROUPS.values()) for c in g})
 
 
 def _model_path():
@@ -124,12 +148,13 @@ class SoundTagger:
         w, b = self.out
         return 1.0 / (1.0 + np.exp(-np.clip(x.mean(axis=(1, 2)) @ w + b, -30, 30)))
 
-    def groups(self, x, rate):
+    def groups(self, x, rate, which=None):
         """Best score of each group for the last second of sound, whatever volume it plays at."""
+        table = which or GROUPS
         x = np.asarray(x, np.float32)
         x = x * min(20.0, 0.1 / (float(np.sqrt(np.mean(x * x))) + 1e-6))
         s = self.classify(x, rate)
-        return {name: max(s[c] for c in which) for name, which in GROUPS.items()}
+        return {name: max(s[c] for c in classes) for name, classes in table.items()}
 
     def classify(self, x, rate):
         return dict(zip(self.classes, self.run(self.picture(x, rate)).tolist()))

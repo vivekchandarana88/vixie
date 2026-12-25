@@ -15,6 +15,7 @@ import time
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # numpy otherwise reserves ~25 MB per CPU core
 import numpy as np
 import vixie_sounds
+from vixie_games import ACTS as GAME_ACTS
 from PyQt6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (
     QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QLinearGradient, QOffscreenSurface, QPixmap, QRegion,
@@ -229,6 +230,32 @@ def draw_dot_wave(p, rect, bars, cols, rows, pitch, dot, t, mode):
     p.restore()
 
 
+def draw_dot_road(p, rect, far, curve, speed, sky=None):
+    """A road of dots that comes towards you and bends with the steering. sky: a horizon that tilts instead."""
+    p.save()
+    p.setPen(Qt.PenStyle.NoPen)
+    pitch, rows = 5.0, 7
+    cols = max(5, int(rect.width() // pitch)) | 1
+    cx, cy, mid = rect.center().x(), rect.center().y(), (cols - 1) / 2
+    for r in range(rows):
+        near = (r + 1) / rows
+        half, shift = 0.6 + 8.6 * near ** 1.5, 9.0 * curve * (1.0 - near) ** 1.6
+        for c in range(cols):
+            x = c - mid
+            if sky is not None:
+                edge = 3.0 + 0.22 * sky * x
+                lit = 1.0 if abs(r - edge) < 0.55 else 0.42 if r > edge and (c + int(far * 3) + r) % 4 == 0 else 0.0
+            else:
+                off = x - shift
+                side = max(0.0, 1.0 - abs(abs(off) - half) / 1.1)
+                line = 1.0 if abs(off) < 0.45 + 0.35 * near and (far - 2.2 / near) % 1.0 < 0.55 else 0.0
+                lit = max(side * (0.65 + 0.35 * near), line * (0.45 + 0.55 * near))
+            d = 3.5 * (0.62 + 0.38 * lit)
+            p.setBrush(QColor(255, 255, 255, int(30 + 220 * lit)))
+            p.drawEllipse(QPointF(cx + x * pitch, cy + (r - (rows - 1) / 2) * pitch), d / 2, d / 2)
+    p.restore()
+
+
 # --------------------------------------------------------------------------- the vixie character
 # Pixel robot, 17 x 16 cells. W shell, S shaded shell, D seams, K visor. Eyes, lights and limbs are live.
 _BOT = (
@@ -262,6 +289,13 @@ _SIGNS = {
     "?": ("##.", "..#", ".#.", "...", ".#."),
     "heart": ("#.#", "###", "###", ".#."),
     "steam": (".#.", "#.#", "..#"),
+    "spark": (".#.", "###", ".#."),
+    "star": ("..#..", ".###.", "#####", ".###.", "..#.."),
+    "smoke": (".##.", "####", ".##."),
+    "bit": ("##", "##"),
+    "goldbit": ("##", "##"),
+    "redbit": ("##", "##"),
+    "wood": ("##", "#."),
 }
 _INK = {"W": QColor(250, 250, 252), "S": QColor(200, 202, 208), "D": QColor(128, 131, 140), "K": QColor(13, 13, 16)}
 
@@ -371,7 +405,7 @@ def _paint_robot(p, feet, cell, t, mood="idle", level=0.0, look=(0.0, 0.0), lean
         slot = [QColor(48, 210, 98) if abs(i - 2) <= level * 3.4 - 0.4 else _INK["D"] for i in range(5)]
     elif mood == "happy":
         slot = [QColor(48, 200, 92)] * 5
-    if pose is None or pose.act not in INSTRUMENTS[:4]:  # those stand in front of it
+    if pose is None or pose.act not in (*INSTRUMENTS[:4], "pad", "wheel", "cover", "boat", "plane"):  # those stand in front of it
         for i, c in enumerate(slot):
             block(4 + i, 5 + i, 9.3, 10.1, c)
 
@@ -420,6 +454,7 @@ def _paint_robot(p, feet, cell, t, mood="idle", level=0.0, look=(0.0, 0.0), lean
 INSTRUMENTS = ("drums", "guitar", "keys", "dj", "mic")
 MOVES = ("jump",)
 _WOOD, _GOLD, _DARK = QColor(214, 150, 84), QColor(255, 198, 64), QColor(44, 46, 54)
+_BLUE = QColor(64, 132, 255)
 _DESK, _SLEEVE = QColor(84, 88, 102), QColor(168, 173, 186)
 
 
@@ -435,6 +470,8 @@ def _paint_act(block, pose, t):
             block(x - size / 2, x + size / 2, y - size / 2, y + size / 2, color)
 
     (lx, ly), (rx, ry) = pose.hands
+    if pose.act in GAME_ACTS:
+        _paint_game(block, limb, pose, t, down)
     if pose.act == "guitar":
         d = down
         limb(8.0, 9.6 + d, 16.5, 5.6 + d, _WOOD, 1.0, 9)
@@ -475,13 +512,13 @@ def _paint_act(block, pose, t):
             on = pose.level * 5.2 > i
             block(4.2 + i, 4.9 + i, 11.4 + d, 12.1 + d, QColor(48, 210, 98) if on else dim)
 
-    busy = pose.act in INSTRUMENTS  # arms in front of the white body need their own tone
+    busy = pose.act in INSTRUMENTS or pose.act in GAME_ACTS  # arms in front of the white body need their own tone
     limb(0.2, 7.8, lx, ly, _SLEEVE if busy else white)
     limb(12.8, 7.8, rx, ry, _SLEEVE if busy else shade)
     if pose.act == "drums":
         limb(lx + 0.4, ly - 0.2, lx + 5.0, ly + 0.9, _WOOD, 0.9, 6)
         limb(rx, ry - 0.2, rx + (1.6 if pose.on_cymbal else -5.0), ry + (0.0 if pose.on_cymbal else 0.9), _WOOD, 0.9, 6)
-    elif pose.ball is not None:
+    elif pose.ball is not None and pose.act != "ball":
         x, y = pose.ball
         block(x - 0.5, x + 0.5, y - 1.0, y + 1.0, RED)
         block(x - 1.0, x + 1.0, y - 0.5, y + 0.5, RED)
@@ -499,7 +536,7 @@ def _paint_act(block, pose, t):
             block(x + 1.3, x + 1.5, y - 0.4, y + 0.2, white)
             block(x - 0.9, x + 0.9, y - 1.4, y - 1.0, _WOOD)
     for sign, x, y, alpha in pose.signs:
-        ink, u = QColor(RED if sign == "heart" else white), 0.5
+        ink, u = QColor({"heart": RED, "redbit": RED, "goldbit": _GOLD, "star": _GOLD, "spark": _GOLD, "wood": _WOOD, "smoke": dim}.get(sign, white)), 0.5
         ink.setAlphaF(max(0.0, min(1.0, alpha)))
         for row, dots in enumerate(_SIGNS[sign]):
             for col, c in enumerate(dots):
@@ -509,6 +546,166 @@ def _paint_act(block, pose, t):
         if pose.prop > 0.3:
             block(rx - 0.8, rx + 0.8, ry - 2.6 + down * 0.4, ry - 0.9, dim)
             block(rx - 0.5, rx + 0.5, ry - 0.9, ry + 0.9, _DARK)
+    elif pose.act in GAME_ACTS:
+        _paint_in_hand(block, limb, pose, t, down)
+    if pose.lamp:  # police: the light on its head turns
+        on = int(t * 7.0) % 2
+        top = -2.4 if pose.act in ("wheel", "cover", "plane") else -1.7
+        block(4.0, 6.5, top, top + 1.8, RED if on else QColor(90, 24, 20))
+        block(6.5, 9.0, top, top + 1.8, QColor(22, 42, 100) if on else _BLUE)
+
+
+def _paint_game(block, limb, pose, t, d):
+    """What stands in front of the robot in a game. d: how far it is still below the floor."""
+    white, shade, dim = _INK["W"], _INK["S"], _INK["D"]
+    act = pose.act
+    if act == "pad":
+        block(2.4, 10.6, 8.7 + d, 11.2 + d, _DARK)
+        block(1.6, 3.8, 9.2 + d, 12.2 + d, _DARK)
+        block(9.2, 11.4, 9.2 + d, 12.2 + d, _DARK)
+        x, y = 0.45 * pose.steer, 0.3 * pose.thumb
+        block(3.7 + x, 5.1 + x, 9.2 + d + y, 10.4 + d + y, shade)
+        for i, (bx, by, c) in enumerate(((8.4, 9.0, QColor(48, 210, 98)), (9.4, 9.7, RED), (7.5, 9.7, _BLUE), (8.4, 10.3, _GOLD))):
+            block(bx, bx + 0.8, by + d, by + 0.8 + d, white if pose.thumb > 0.4 and i == pose.key % 4 else c)
+    elif act == "cover":
+        block(-2.4, 15.4, 9.0 + d, 13.0, _WOOD)
+        block(-2.4, 15.4, 9.0 + d, 9.7 + d, QColor(236, 180, 116))
+        block(-2.4, 15.4, 11.0 + d, 11.4 + d, QColor(150, 98, 48))
+        for x in (-1.4, 6.0, 13.6):
+            block(x, x + 0.8, 10.0 + d, 10.7 + d, QColor(150, 98, 48))
+    elif act == "boat":
+        y = 10.0 + d + 0.35 * math.sin(t * 2.2)
+        block(-3.6, 16.6, y, y + 0.8, QColor(236, 180, 116))
+        block(-2.8, 15.8, y + 0.8, y + 2.2, _WOOD)
+        block(-1.6, 14.6, y + 2.2, 13.0, QColor(150, 98, 48))
+    elif act == "horse":  # a hobby horse
+        y = 0.5 * math.sin(pose.gallop)
+        limb(12.0, 9.0 + d + y, 4.6, 13.0, _WOOD, 0.9, 9)
+        hair, coat = QColor(92, 56, 26), QColor(190, 126, 66)
+        block(10.6, 14.6, 3.2 + d + y, 9.6 + d + y, coat)       # neck
+        block(12.0, 18.8, 2.0 + d + y, 5.6 + d + y, coat)       # head
+        block(17.2, 19.4, 3.4 + d + y, 5.9 + d + y, QColor(226, 178, 126))
+        block(9.6, 11.4, 1.6 + d + y, 9.8 + d + y, hair)        # mane
+        block(11.2, 12.6, 0.4 + d + y, 2.4 + d + y, coat)       # ear
+        block(14.4, 15.3, 2.8 + d + y, 3.8 + d + y, _DARK)
+        block(12.4, 18.0, 4.5 + d + y, 5.0 + d + y, RED)        # bridle
+    elif act == "plane":
+        tilt = 1.1 * pose.steer
+        for i in range(12):
+            x = -5.5 + 2.0 * i
+            block(x, x + 2.05, 9.0 + d + tilt * (x - 6.5) / 9, 10.6 + d + tilt * (x - 6.5) / 9, shade if 0 < i < 11 else RED)
+        block(3.2, 9.8, 8.6 + d, 13.0, white)
+        w = 3.4 * abs(math.cos(t * 23.0))
+        block(6.5 - w, 6.5 + w, 10.6 + d, 11.2 + d, dim)
+        block(5.9, 7.1, 10.3 + d, 11.5 + d, _DARK)
+
+
+def _helmet(block, color, stripe):
+    block(1.0, 12.0, -0.6, 1.4, color)
+    block(0.0, 13.0, 1.0, 3.0, color)
+    block(5.6, 7.4, -0.6, 3.0, stripe)
+
+
+def _paint_in_hand(block, limb, pose, t, d):
+    """What the robot holds or wears in a game, over its arms."""
+    white, shade, dim = _INK["W"], _INK["S"], _INK["D"]
+    act, (lx, ly), (rx, ry) = pose.act, *pose.hands
+    if pose.prop < 0.3:
+        return
+    if act == "wheel":
+        turn, tilt = pose.steer * 1.3, 0.75 * pose.steer
+        shake = 0.18 * pose.speed * math.sin(t * 41.0)
+        low, high = QColor(176, 34, 28), QColor(255, 110, 98)
+
+        def body(x0, x1, y0, y1, color):  # the car leans over in a bend: drawn in slices
+            n = max(1, round((x1 - x0) / 2.2))
+            for i in range(n):
+                p0, p1 = x0 + (x1 - x0) * i / n, x0 + (x1 - x0) * (i + 1) / n
+                up = tilt * ((p0 + p1) / 2 - 6.5) / 9.5 + shake + d
+                block(p0, p1, y0 + up, y1 + up, color)
+
+        # the steering wheel stands behind the bonnet
+        cx, cy, r = 6.5, 9.4 + d, 3.5
+        for i in range(24):
+            q = i / 24 * math.tau
+            px, py = cx + r * math.cos(q + turn), cy + 0.80 * r * math.sin(q + turn)
+            block(px - 0.6, px + 0.6, py - 0.6, py + 0.6, dim if abs(i - 18) <= 1 else _DARK)
+        for hx, hy in ((lx, ly), (rx, ry)):
+            block(hx - 1.0, hx + 1.0, hy - 0.9, hy + 0.9, white)
+        # tyres turn with the wheel
+        for x in (-3.6, 13.4):
+            block(x + 0.7 * pose.steer, x + 3.2 + 0.7 * pose.steer, 11.0 + d, 13.6, _DARK)
+        for x in (-2.9, 15.0):  # windscreen
+            body(x, x + 0.9, 5.4, 9.8, shade)
+        body(-3.6, 16.6, 9.3, 10.1, high)
+        body(-4.0, 17.0, 10.0, 12.3, RED)
+        body(-4.0, 17.0, 12.2, 12.8, low)
+        body(3.4, 9.6, 10.8, 12.0, _DARK)      # grille
+        for x in (4.4, 6.1, 7.8):
+            body(x, x + 0.7, 10.9, 11.9, dim)
+        lamp = QColor(255, 236, 170) if pose.speed > 0.05 else dim
+        body(-3.2, -0.2, 10.4, 11.7, lamp)
+        body(13.2, 16.2, 10.4, 11.7, lamp)
+        _helmet(block, white, RED)
+    elif act == "cover":
+        _helmet(block, _DESK, _DARK)
+    elif act == "plane":
+        _helmet(block, QColor(150, 98, 48), QColor(120, 76, 34))
+        block(-4.6 - 0.6 * math.sin(t * 9), 0.6, 7.6 + 0.3 * math.sin(t * 11), 9.0 + 0.3 * math.sin(t * 11), RED)
+    elif act == "sword":
+        a = math.radians(-78.0 + 128.0 * pose.swing)
+        ca, sa = math.cos(a), math.sin(a)
+        limb(rx + 1.2 * ca, ry + 1.2 * sa, rx + 8.4 * ca, ry + 8.4 * sa, white, 1.1, 9)
+        limb(rx + 1.4 * ca - 1.5 * sa, ry + 1.4 * sa + 1.5 * ca, rx + 1.4 * ca + 1.5 * sa, ry + 1.4 * sa - 1.5 * ca, _GOLD, 0.8, 4)
+        block(rx - 0.6, rx + 0.6, ry - 0.6, ry + 0.8, _WOOD)
+        block(lx - 1.9, lx + 1.7, ly - 2.4, ly + 1.6, RED)
+        block(lx - 1.2, lx + 1.0, ly + 1.6, ly + 2.5, RED)
+        block(lx - 0.5, lx + 0.3, ly - 2.4, ly + 2.5, _GOLD)
+        block(lx - 1.9, lx + 1.7, ly - 0.7, ly + 0.1, _GOLD)
+    elif act == "bow":
+        for i in range(9):
+            q = -1.0 + i / 4
+            x = lx - 1.6 + 1.9 * q * q
+            block(x - 0.45, x + 0.45, ly + 4.2 * q - 0.55, ly + 4.2 * q + 0.55, _WOOD)
+        limb(lx + 0.3, ly - 4.2, rx, ry, shade, 0.35, 9)
+        limb(lx + 0.3, ly + 4.2, rx, ry, shade, 0.35, 9)
+        if pose.pull > 0.15:
+            limb(rx, ry, lx - 3.2, ly, white, 0.5, 9)
+            block(lx - 4.2, lx - 3.0, ly - 0.55, ly + 0.55, RED)
+    elif act == "wand":
+        limb(rx, ry + 5.0, rx + 0.4, ry - 4.0, _WOOD, 0.9, 11)
+        g = 0.8 + 0.9 * pose.glow
+        block(rx + 0.4 - g, rx + 0.4 + g, ry - 5.2 - 0.6 * g, ry - 5.2 + 0.6 * g, _BLUE)
+        block(rx + 0.4 - 0.6 * g, rx + 0.4 + 0.6 * g, ry - 5.2 - g, ry - 5.2 + g, _BLUE)
+        block(rx - 0.1, rx + 0.9, ry - 5.7, ry - 4.7, white)
+        block(1.0, 12.0, -1.2, 0.2, _BLUE)
+        block(3.0, 10.0, -2.6, -1.2, _BLUE)
+        block(5.0, 8.4, -4.0, -2.6, _BLUE)
+        block(3.0, 10.0, -1.5, -1.0, _GOLD)
+    elif act == "gloves":
+        for x, y in ((lx, ly), (rx, ry)):
+            block(x - 1.7, x + 1.7, y - 1.5, y + 1.5, RED)
+            block(x - 1.2, x + 1.2, y - 1.9, y + 1.9, RED)
+            block(x - 1.0, x - 0.2, y - 1.2, y - 0.5, QColor(255, 150, 142))
+        block(0.6, 12.4, 1.6, 2.6, RED)
+    elif act == "pick":
+        a = math.radians(-120.0 + 128.0 * pose.swing)
+        ca, sa = math.cos(a), math.sin(a)
+        limb(rx - 1.0 * ca, ry - 1.0 * sa, rx + 6.6 * ca, ry + 6.6 * sa, _WOOD, 0.9, 9)
+        for i in range(7):
+            q = -1.0 + i / 3
+            x, y = rx + (6.8 - 1.5 * q * q) * ca - 3.0 * q * sa, ry + (6.8 - 1.5 * q * q) * sa + 3.0 * q * ca
+            block(x - 0.6, x + 0.6, y - 0.6, y + 0.6, shade)
+        block(16.6, 20.0, 9.6 + d, 13.0, dim)
+        block(16.6, 20.0, 9.6 + d, 10.3 + d, shade)
+        block(17.4, 18.2, 11.0 + d, 11.8 + d, _BLUE)
+        block(18.6, 19.3, 12.0 + d, 12.6 + d, _GOLD)
+    elif act == "ball" and pose.ball is not None:
+        x, y = pose.ball
+        block(x - 1.4, x + 1.4, y - 0.9, y + 0.9, white)
+        block(x - 0.9, x + 0.9, y - 1.4, y + 1.4, white)
+        s = 0.5 * math.sin(t * 6.0)
+        block(x - 0.5 + s, x + 0.5 + s, y - 0.5, y + 0.5, _DARK)
 
 
 class Robot(QAbstractButton):
@@ -724,6 +921,14 @@ class Stage:
         self.ball = None
         self.signs, self.thing = [], None
         self._pokes = []
+        # in games, see _game
+        self.gaming = self.lamp = False
+        self.steer = self.swing = self.thumb = self.glow = self.pull = self.gallop = 0.0
+        self.key = 0
+        self.road = self.speed = 0.0       # how far it has driven, and how fast it is now
+        self._hits = self._events = self._pressed = 0
+        self._hit_t = self._event_t = 9.0
+        self._event, self._side = "", 1
         self.alone = False
         self.say = None      # called with (sound, number, loudness) at the moment of each movement
         self._touched = 99.0 # seconds since somebody touched or frightened it
@@ -745,7 +950,7 @@ class Stage:
         return h.lead or "jump"
 
     def start(self, act):
-        if self.act in INSTRUMENTS and self.prop > 0.15 and act != self.act:
+        if (self.act in INSTRUMENTS or self.act in GAME_ACTS) and self.prop > 0.15 and act != self.act:
             self._next = act
             self.pop.set(0.0, 0.18, 1.0)
         else:
@@ -780,16 +985,205 @@ class Stage:
         self.start(self._rng.choice([a for a in INSTRUMENTS + MOVES if a != self.act]))
         self._poked = True
 
+    # -- playing along in a game -------------------------------------------------
+    def _game(self, g, hands, dt):
+        """g: a vixie_games.GameMind. It says what is played; every movement here answers a sound or the player's hands."""
+        if not self.gaming:
+            self.gaming, self.alone = True, False
+            self._set_mood("")
+            self._hits, self._events, self._pressed = g.hits, g.events, hands.pressed
+            self._hit_t = self._event_t = 9.0
+        if self._next is None and self.act != g.act:
+            self.start(g.act)
+        t, act = self._age, self.act
+        self.level = ease(self.level, g.level, dt, 0.06)
+        self._hit_t += dt
+        self._event_t += dt
+        hit = g.hits != self._hits
+        if hit:
+            self._hits, self._hit_t, self._side = g.hits, 0.0, -self._side
+            self.knob[1].impulse(-7.0 * g.hit)
+            if act not in ("cover", "wheel", "boat"):
+                self.squash.impulse(6.0 * g.hit)
+        if g.events != self._events:
+            self._events, self._event, self._event_t = g.events, g.event, 0.0
+            if g.event in ("boom", "roar"):
+                self.lift.impulse(38.0)
+                self.squash.impulse(-9.0)
+            elif g.event == "crash":
+                self.squash.impulse(16.0)
+                self.knob[0].impulse(26.0)
+        if hands.pressed != self._pressed:
+            self._pressed, self.thumb, self.key = hands.pressed, 1.0, self.key + 1
+        self.thumb = ease(self.thumb, 0.0, dt, 0.12)
+        still = g.quiet > 3.0 or (g.level < 0.10 and self._hit_t > 4.0)  # a menu, a pause
+        steer = hands.steer
+        gaze, eyes, lids, lean, sag, signs = [0.0, 0.05], "", 0.0, 0.35 * steer, 0.0, []
+        left, right = [-1.6, 9.8], [14.6, 9.8]
+
+        if act == "pad":
+            self.steer = steer
+            press = 0.5 * self.thumb + (0.0 if still else 0.25 * abs(math.sin(t * 7.0)) * g.level)
+            left, right = [2.6, 10.6 - press], [10.4, 10.6 - (0.5 - press if not still else 0.0)]
+            gaze = [0.25 * math.sin(t * 0.9), 0.35 if still else 0.1]
+            if self._hit_t < 0.5:
+                eyes = "held"
+        elif act == "wheel":
+            drive = hands.gas if hands.gas > 0.05 else min(1.0, 1.6 * g.engine) * (0.35 + 0.65 * g.level)
+            self.speed = ease(self.speed, 0.0 if still else max(0.0, drive - 0.8 * hands.brake), dt, 0.5)
+            free = steer if abs(steer) > 0.03 else 0.35 * self.speed * math.sin(t * 0.7) * math.sin(t * 0.31 + 1.0)
+            self.steer = ease(self.steer, free, dt, 0.10)
+            self.road += dt * (0.6 + 9.0 * self.speed) * (self.speed > 0.02)
+            a = 1.3 * self.steer
+            left = [6.5 - 3.5 * math.cos(a + 0.5), 9.4 - 2.8 * math.sin(a + 0.5)]
+            right = [6.5 + 3.5 * math.cos(a - 0.5), 9.4 + 2.8 * math.sin(a - 0.5)]
+            lean, gaze = 2.0 * self.steer, [0.9 * self.steer, 0.0]
+            sag = 0.10 * self.speed * math.sin(t * 38.0) - 0.25 * self.speed + 0.5 * hands.brake
+            eyes = "squeeze" if self.speed > 0.92 else ""
+        elif act in ("sword", "pick"):
+            if act == "pick" and not still and self._hit_t > 0.7 and g.proof["pick"] > 0.1:
+                self._hit_t = 0.0  # digging goes on steadily
+            q = self._hit_t
+            self.swing = smooth(q, 0.0, 0.10) * (1.0 - smooth(q, 0.20, 0.48))
+            if act == "sword":
+                left, right = [-0.8, 9.2 - 1.4 * self.swing], [14.2 + 1.2 * self.swing, 8.2 - 0.6 * self.swing]
+                lean = 1.4 * self.swing - (0.0 if still else 0.35 * math.sin(t * 1.7))
+                eyes = "angry" if q < 0.6 else ""
+                if 0.08 < q < 0.42 and g.proof["sword"] > 0.05:
+                    signs = self._burst("spark", q - 0.08, 0.34, 18.5, 9.6)
+            else:
+                left, right = [9.6, 9.4 - 2.0 * (1 - self.swing)], [13.4, 8.6 - 1.4 * (1 - self.swing)]
+                lean = 0.9 * self.swing
+                if 0.10 < q < 0.5:
+                    signs = self._burst("bit", q - 0.10, 0.40, 17.2, 9.0)
+        elif act == "bow":
+            q = self._hit_t
+            self.pull = 0.0 if q < 0.12 else smooth(q, 0.35, 1.1)
+            left, right = [-2.4, 7.2], [-0.6 + 7.0 * self.pull, 7.2]
+            gaze, lean = [-0.9, 0.0], -0.5
+            lids = 0.25 * self.pull
+            if q < 0.35:
+                self.signs = []
+                signs = [("bit", -8.0 - 40.0 * q, 6.8, 1.0 - q / 0.35)]
+        elif act == "wand":
+            self.glow = ease(self.glow, g.level if not still else 0.1, dt, 0.08)
+            up = 1.0 - smooth(self._hit_t, 0.0, 0.7)
+            left, right = [-1.6, 9.6 - 3.0 * up], [14.8, 7.6 - 2.6 * up]
+            gaze = [0.6, -0.5]
+            if self._hit_t < 0.8:
+                signs = self._burst("spark", self._hit_t, 0.8, 15.0, 0.0, 5)
+        elif act == "gloves":
+            punch = 1.0 - smooth(self._hit_t, 0.08, 0.30)
+            bob = 0.0 if still else 0.5 * math.sin(t * 6.0)
+            left, right = [1.8, 7.8 + bob], [11.2, 7.8 - bob]
+            if punch > 0.02:
+                (left if self._side < 0 else right)[:] = [1.8 - 7.0 * punch, 6.6] if self._side < 0 else [11.2 + 7.0 * punch, 6.6]
+            lean, eyes = 1.6 * punch * self._side + 0.4 * bob, "angry" if self._hit_t < 0.6 else ""
+            if self._hit_t < 0.3:
+                signs = self._burst("star", self._hit_t, 0.3, -7.0 if self._side < 0 else 18.0, 4.0, 1)
+        elif act == "cover":
+            fear = 1.0 - smooth(self._hit_t, 0.35, 0.9) if g.proof["cover"] > 0.08 or self._hit_t < 0.5 else 0.0
+            sag = 1.5 * fear
+            left, right = [1.4, 9.0], [11.6, 9.0]
+            look = math.sin(t * 0.8)
+            gaze, lean = [max(-1.0, min(1.0, 2.2 * look)) * (1.0 - fear), 0.2 * fear], 1.2 * look * (1.0 - fear)
+            eyes = "squeeze" if fear > 0.4 else ""
+        elif act == "horse":
+            pace = 0.0 if still else 0.35 + 0.65 * g.level
+            self.gallop += dt * 13.0 * pace
+            if pace and math.sin(self.gallop) > 0.96 and self.lift.value < 0.3:
+                self.lift.impulse(20.0 * pace)
+            left, right = [9.4, 8.4], [12.6, 8.6]
+            lean = 0.6 + 0.6 * math.sin(self.gallop)
+        elif act == "plane":
+            self.steer = ease(self.steer, steer if abs(steer) > 0.03 else 0.6 * math.sin(t * 0.6), dt, 0.25)
+            left, right = [-2.0, 9.0 - 0.9 * self.steer], [15.0, 9.0 + 0.9 * self.steer]
+            lean, gaze = 2.2 * self.steer, [0.8 * self.steer, -0.1]
+            self.speed = ease(self.speed, max(g.level, hands.gas), dt, 0.5)
+            self.road += dt * 4.0
+        elif act == "ball":
+            q = t / 0.66 % 1.0
+            if still:
+                self.ball = (14.6, 11.6)
+            else:
+                self.ball = (13.4 + 0.8 * math.sin(t), 11.4 - 44.0 * q * (1.0 - q))
+                gaze = [0.7, max(-1.0, min(1.0, (self.ball[1] - 5.0) / 7.0))]
+                lean = 0.7 * math.exp(-q / 0.2)
+            left, right = [-2.4, 8.4], [14.6, 8.2]
+        elif act == "boat":
+            rock = math.sin(t * 2.2)
+            lean, sag = 0.9 * rock, 0.1 * rock
+            left, right = [-1.0, 9.4 + 0.4 * rock], [14.0, 9.4 - 0.4 * rock]
+        if act != "ball":
+            self.ball = None
+
+        # Events lie over whatever it is doing
+        e, q = self._event, self._event_t
+        self.lamp = g.siren > 0.22 or (e == "siren" and q < 2.5)
+        if self.lamp:
+            gaze, eyes = [math.sin(t * 5.0), 0.0], eyes or "held"
+        if e == "crash" and q < 1.7:
+            eyes, lean = "dizzy", 1.6 * math.sin(q * 9.0) * (1.0 - q / 1.7)
+            signs = [("star", 6.0 + 6.5 * math.cos(q * 5.0 + i * 2.09), -4.4 + 1.2 * math.sin(q * 5.0 + i * 2.09), 1.0 - q / 1.7) for i in range(3)]
+            if act == "wheel":
+                signs += self._burst("smoke", q, 1.7, 6.0, 7.6, 5)
+        elif e == "boom" and q < 1.1:
+            eyes = "held" if q < 0.6 else "squeeze"
+            signs = self._burst("smoke", q, 1.1, 6.0, -2.0, 6)
+            if act not in ("cover", "wheel"):
+                left, right = [-2.8, 4.6], [15.8, 4.6]
+        elif e == "roar" and q < 1.0:
+            eyes = "held"
+        elif e == "skid" and q < 0.8:
+            lean += 1.4 * (1 if self.steer >= 0 else -1)
+            signs = self._burst("smoke", q, 0.8, -5.0 if self.steer >= 0 else 16.5, 11.6, 5)
+        elif e == "cheer" and q < 2.8:
+            eyes = "happy"
+            up = abs(math.sin(q * 7.0))
+            if act not in ("wheel", "plane"):
+                left, right = [-2.6, 5.4 - 2.4 * up], [15.6, 5.4 - 2.4 * (1 - up)]
+            signs = [(("bit", "goldbit", "redbit")[i % 3], -5.0 + 24.0 * ((i * 0.618) % 1.0), -8.0 + 16.0 * ((q * 0.7 + i * 0.37) % 1.0), 1.0 - q / 2.8) for i in range(12)]
+        if still and not self.lamp and self._event_t > 3.0:
+            lids = max(lids, 0.35)
+        self.eyes, self.signs = eyes, signs
+        self._look_to(gaze, dt, 0.09)
+        self.lids = ease(self.lids, lids, dt, 0.12)
+        self.yawn, self.thing, self.mouth = 0.0, None, 0.0
+        self.lean.set(max(-3.2, min(3.2, lean)))
+        self.squash.set(max(-0.8, min(1.5, sag)))
+        self._goal = [left, right]
+        for s in (self.lift, self.squash, self.lean, self.pop, *self.knob):
+            s.step(dt)
+        self.prop = max(0.0, min(1.15, self.pop.value))
+        if self._next is not None and self.prop < 0.10:
+            self._begin(self._next)
+        for hand, goal in zip(self.hands, self._goal):
+            hand[0], hand[1] = ease(hand[0], goal[0], dt, 0.035), ease(hand[1], goal[1], dt, 0.035)
+
+    @staticmethod
+    def _burst(sign, q, life, x, y, count=4):
+        """Signs that fly apart from one spot."""
+        k = max(0.0, min(1.0, q / life))
+        return [(sign, x + (1.0 + 6.0 * k) * math.cos(i * 2.4 + 0.6), y + (0.6 + 4.6 * k) * math.sin(i * 2.4 + 0.6), 1.0 - k) for i in range(count)]
+
     # -- moving -----------------------------------------------------------------
     def greet(self):
         """It has just been called: wave."""
         self._still, self._away = 0.7, 0.0
         self._set_mood("")
 
-    def step(self, h, dt, around=None):
-        """around: what happens near it while no music plays, see Around. None: only the music matters."""
+    def step(self, h, dt, around=None, game=None, hands=None):
+        """game, hands: a vixie_games.GameMind and Hands while a game is in front. around: what happens near it while no music plays, see Around. None: only the music matters."""
         dt = min(max(dt, 0.001), 0.05)
         self._age += dt
+        if game is not None:
+            self._game(game, hands, dt)
+            return
+        if self.gaming:  # back from the game
+            self.gaming = self.lamp = False
+            self.signs, self.ball, self.lids = [], None, 0.0
+            self.start("rest")
+            self._still = 3.0
         if h.sounding:
             self._set_mood("")
             around = None
@@ -2125,6 +2519,13 @@ class GlassView:
         self.image = gpu.render(id(self), size, dpr, (r[0] - cx, r[1] - cy), (cw, ch), list(shapes), list(inners),
                                 list(ripples), cursor, bevel, t, flow, level, slosh)
         self.image.setDevicePixelRatio(real)
+
+    def plain(self, shapes, inners=()):
+        """Glass without the desktop behind it, for games."""
+        real = self.win.devicePixelRatioF()
+        img = self._flat((self.win.width() / _scale, self.win.height() / _scale), real * _scale, list(shapes), list(inners))
+        img.setDevicePixelRatio(real)
+        return img
 
     @staticmethod
     def _flat(size, dpr, shapes, inners):

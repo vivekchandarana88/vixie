@@ -1,5 +1,14 @@
 # What is new
 
+## 1.8.0
+
+- **The partner plays along in games.** It used to leave when a game filled the screen. Now it stays, hears what happens and joins in: it sits in a small car and steers with you, swings a sword, draws a bow, casts magic, boxes, takes cover, rides, flies, sails, plays football or swings a pickaxe.
+- It reacts to squealing tyres, crashes, sirens, explosions, cheering and roars.
+- It works without internet. vixie only listens to the sound of the computer and reads the game controller. It reads nothing from the game and puts nothing into it.
+- Made to be light: no live glass in a game, 30 pictures a second, and every click goes to the game.
+- In games hold **Ctrl + Alt** instead of Alt for the hotkeys, so that nothing starts by accident while you play.
+- **Settings → Play along in games** switches it off.
+
 ## 1.7.1
 
 - Music in feeds like Instagram and Pinterest, where short clips start and stop all the time, is heard again. Before, vixie could take the speakers for silent and then ignored every song until it was restarted.

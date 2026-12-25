@@ -13,6 +13,7 @@
 - **English, Hindi and Gujarati**, mixed the way people really talk. Hinglish and Gujlish are written in Latin letters.
 - **An island that stays out of the way** at the top of your screen, and a panel with your transcript, the raw text and a short history.
 - **A music partner.** When something plays, a pixel robot dances to the beat. It hears whether someone sings and which instrument leads, then picks up the microphone, guitar, drums, keys or DJ desk. Without music it keeps you company: it watches your mouse, gets bored, has a cookie or falls asleep.
+- **It plays along in games.** In a racing game it sits in a small car and steers with you, in a sword fight it swings a sword. It hears what happens, on your computer and without internet. See [in games](#in-games).
 - **A character you can play with.** Click the robot and it laughs, dances or falls in love. Click it too often and it gets angry. See [what it does](#the-robot).
 
 ![The robot playing guitar, drums, keys and DJ desk, singing and jumping](docs/music-partner.gif)
@@ -47,7 +48,27 @@ Some Windows 11 computers only run apps from publishers that Microsoft already k
 
 <p align="center"><img src="docs/cross.gif" width="480" alt="The robot is dragged onto the cross and is gone. Called again, it waves"></p>
 
-Every movement has a small sound. **Settings → Sounds** turns them all off. They are never heard over your music, and not while another program uses the microphone, so your meetings stay quiet.
+### In games
+
+<p align="center"><img src="docs/drive.gif" width="600" alt="The robot sits in a small red car, leans into the bends, skids and crashes, and a road of dots bends beside it"></p>
+<p align="center"><img src="docs/games.gif" width="840" alt="The robot in twelve kinds of games: driving, sword, bow, magic, boxing, cover, riding, flying, football, building, sailing and with a gamepad"></p>
+
+| You play | It |
+|---|---|
+| Racing, or you get into a car | Sits in a small car and steers with your controller or keys |
+| Sword fights | Swings its sword on the blows, draws a bow, rides |
+| Shooters | Takes cover, and ducks when shots fall |
+| Magic, boxing, football, building, flying, sailing | Staff, gloves, ball, pickaxe, plane, boat |
+| Anything else | Plays with a gamepad |
+
+- The name of the game says what is likely, the sound decides. Sirens, crashes, squealing tyres, explosions, cheering and roars get their own reaction.
+- vixie listens to the sound of the computer and reads the game controller, nothing else. It reads nothing from the game's memory and puts nothing into the game. It works without internet.
+- In a game the live glass is off, the robot is drawn 30 times a second, and every click goes to the game.
+- The game has to run as a **borderless window**. In exclusive full screen Windows shows nothing else on top.
+- The hotkeys are **Ctrl + Alt** + Space, Esc or Backspace in games, so that Alt and Space don't start a recording while you play.
+- **Settings → Play along in games** switches it off.
+
+Every movement has a small sound. **Settings → Sounds** turns them all off. They are never heard over your music or in a game, and not while another program uses the microphone, so your meetings stay quiet.
 
 ## Shortcuts
 
@@ -99,6 +120,7 @@ python -m venv .venv
 |---|---|
 | `dynamic_island.py` | The app: island, panel, dictation |
 | `vixie_keys.py` | What each key press means |
+| `vixie_games.py` | Which game is in front, and what happens in it |
 | `vixie_sounds.py` | The small sounds, made from numbers |
 | `vixie_ui.py` | Liquid glass, controls, icons, the robot |
 | `vixie_music.py` | Beat, tempo and the sound your computer plays |

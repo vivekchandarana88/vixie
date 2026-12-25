@@ -15,7 +15,8 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 import vixie_sounds
 import numpy as np
 
-from vixie_ears import USUAL, SoundTagger
+from vixie_ears import GAME_GROUPS, USUAL, SoundTagger
+from vixie_games import GameMind
 
 _ole = ctypes.WinDLL("ole32")
 _shell = ctypes.WinDLL("shell32")
@@ -451,6 +452,12 @@ def _covers_screen(hwnd):
     return r.left <= m.left and r.top <= m.top and r.right >= m.right and r.bottom >= m.bottom
 
 
+def _exclusive_screen():
+    """A game in exclusive full screen: Windows draws nothing else over it."""
+    v = ctypes.c_int()
+    return _shell.SHQueryUserNotificationState(ctypes.byref(v)) == 0 and v.value == 3
+
+
 def _fullscreen_app():
     v = ctypes.c_int()
     owned = _shell.SHQueryUserNotificationState(ctypes.byref(v)) == 0 and v.value in (3, 4)  # 3D game, presentation
@@ -489,6 +496,8 @@ class MusicEar:
         self._thread = self._ears = None
         self._mind = None  # shared with the recogniser thread
         self.report = None  # called with an unexpected error
+        self.game = None    # the vixie_games.Game in front, set by the UI; None: listen for music
+        self.scene = None   # what happens in the game: a vixie_games.GameMind, while one is in front
 
     def _publish(self, m):
         h = Heard()
@@ -511,7 +520,8 @@ class MusicEar:
             self._ears = threading.Thread(target=self._recognise, daemon=True)
             self._ears.start()
 
-    LOOK = 0.25  # seconds between looks of the recogniser
+    LOOK = 0.25       # seconds between looks of the recogniser
+    GAME_LOOK = 0.40  # in a game: it needs the computer more than vixie does
 
     def _recognise(self):
         """Runs beside the listening thread, so its 10 ms never disturb the beat."""
@@ -522,12 +532,15 @@ class MusicEar:
             return
         last = time.monotonic()
         while self._on:
-            time.sleep(self.LOOK)
+            time.sleep(self.LOOK if self.scene is None else self.GAME_LOOK)
             mind, now = self._mind, time.monotonic()
             dt, last = now - last, now
             if mind is not None and mind.quiet < 0.3 and mind.t > 1.0:
                 try:
-                    mind.character.hear(tagger.groups(mind.recent, mind.rate), dt)
+                    if isinstance(mind, GameMind):
+                        mind.hear(tagger.groups(mind.recent, mind.rate, GAME_GROUPS), dt)
+                    else:
+                        mind.character.hear(tagger.groups(mind.recent, mind.rate), dt)
                 except Exception as e:
                     print(f"[Music] Recogniser skipped a look ({e})")
 
@@ -579,6 +592,12 @@ class MusicEar:
             now = time.monotonic()
             dt, last = min(1.0, now - last), now
             try:
+                game = self.game
+                if mind is not None and isinstance(mind, GameMind) != (game is not None):
+                    drop_source()  # a game came or went: listen in the other way
+                if self.scene is not None and (game is None or self.scene.kind != game.kind):
+                    self.scene = None
+                    drop_source()
                 if now - checked > 3.0:  # headphones plugged in, devices switched
                     checked = now
                     outs = self._refresh(outs)
@@ -593,11 +612,11 @@ class MusicEar:
                 if not self.playing and now < vixie_sounds.busy_until:
                     sound = None  # that was vixie itself, no music
                 heard, silent = (heard, silent) if sound is None else (heard + dt, 0.0) if sound else (0.0 if silent > 0.6 else heard, silent + dt)
-                if self.busy_screen or silent > self.STOP:
+                if (self.busy_screen or game is not None) or silent > self.STOP:
                     self.playing = False
                 elif heard > self.START:
                     self.playing = True
-                if self.playing and self.want_sound:
+                if self.want_sound and (self.playing or (game is not None and playing)) or (game is not None and self.want_sound and src is not None):
                     if src is None:
                         for o in playing:
                             try:
@@ -605,7 +624,13 @@ class MusicEar:
                             except OSError:
                                 o.close_sound()
                                 continue
-                            src, mind, fed = o, MusicMind(o.rate), now
+                            src, fed = o, now
+                            if game is None:
+                                mind = MusicMind(o.rate)
+                            elif self.scene is None or self.scene.rate != o.rate:
+                                mind = self.scene = GameMind(o.rate, game.kind)
+                            else:
+                                mind = self.scene  # the game was only silent for a moment: it remembers
                             self._mind = mind
                             break
                         if src is None:  # nothing usable right now
@@ -626,7 +651,8 @@ class MusicEar:
                         self._proven.add(src.id)
                     elif playing:
                         blank += dt
-                    self._publish(mind)
+                    if game is None:
+                        self._publish(mind)
                     if blank > (1.0 if real or src.id in self._proven else 0.35):
                         # Something plays, but not here. Virtual surround drivers even show volume on their own
                         # meter while handing out silence; the sound is on the real speakers behind them.
@@ -634,7 +660,7 @@ class MusicEar:
                         if not real and src.id not in self._proven:
                             self._deaf[src.id] = now + self.DEAF
                         drop_source()
-                    self._wake.wait(0.010)
+                    self._wake.wait(0.010 if game is None else 0.040)
                 else:
                     drop_source()
                     if self.heard.sounding or self.heard.level:

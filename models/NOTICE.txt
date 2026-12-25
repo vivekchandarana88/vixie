@@ -1,4 +1,4 @@
 yamnet.npz contains weights of YAMNet, Copyright 2019 The TensorFlow Authors, licensed under the Apache License,
 Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Source: github.com/tensorflow/models, research/audioset/yamnet.
 Changed for vixie: converted from the ONNX file at huggingface.co/audiojs/yamnet, stored as 16-bit numbers, and reduced
-to the sound classes vixie uses. The class list comes from AudioSet (research.google.com/audioset, CC BY-SA 4.0).
+to the sound classes vixie uses (music, voices and the sounds of games). The class list comes from AudioSet (research.google.com/audioset, CC BY-SA 4.0).
