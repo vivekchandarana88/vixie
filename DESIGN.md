@@ -1,6 +1,6 @@
 ---
 name: vixie design system
-version: 1.1.0
+version: 1.2.0
 made_for: vixie, its website, and anything that should look like it
 color:
   ink: "#FFFFFF"            # text and icons, always with one of the alphas below
@@ -49,6 +49,11 @@ motion:                     # response in seconds, damping (1 = no bounce)
   wobble: {response: 0.46, damping: 0.30}
   cross-fade: 0.30
 icon: {dot: 0.92, pitch: 1.7}
+message:                    # seconds a short message stays
+  done: 1.2                 # the result is there to see
+  your-turn: 4.0            # something is left to do, gone as soon as it is done
+  problem: 4.0              # has to be read
+sound: {default: on, switch: one for all, busy-with-itself: 0.4, played-with: 1.0}
 ---
 
 # vixie design system
@@ -181,6 +186,9 @@ Every movement is a spring: *response* is how fast, *damping* is how much it bou
 | **Status** | A 7 px dot and one lowercase word: "ready", "listening 0:04" |
 | **Wave** | A grid of dots, 9 high. Resting: one breathing line. Listening: follows the voice. Thinking: a bump sweeping from side to side |
 | **Island** | A black-glass pill at the top centre for things happening right now. It grows for more content and shrinks away when done |
+| **Message** | A small pill with an icon and two or three words. The more there is left to do, the longer it stays: done 1.2 s, your turn 4 s, a problem 4 s. It waits while the mouse is on it |
+| **Cross** | A round drop of glass with a cross. It comes up below something that is being dragged and swells when it is close. Letting go there puts the thing away |
+| **Sound switch** | One icon: a note. Off, the note is dimmed and a bright line crosses it |
 | **Focus** | A dotted white ring inside the control, for keyboard users |
 
 ## 9. The robot
@@ -210,6 +218,30 @@ WWWWWW.WWWSSS
 - Always draw it with sharp square pixels, at whole-number sizes. Never smooth, tilt, outline or recolour it.
 - One robot per view. It is a character, not a pattern.
 
+### Its moods
+
+With nothing to do it stands still and looks at the mouse. Now and then it does something small. That keeps it alive without getting in the way.
+
+| When | What |
+|---|---|
+| Every 11 to 34 seconds, at random | Looks around, yawns, stretches, nods off, eats, drinks tea, laughs, falls in love, is angry, sneezes, whistles, wonders |
+| Every 1.5 to 4 minutes | Dances, or plays with a ball or an instrument |
+| Somebody clicks it | Always something happy. Five quick clicks: angry |
+| The mouse rushes at it | A fright: wide eyes, a hop, arms out |
+| Nobody there | It sleeps, and wakes with a start |
+
+- Never the same mood twice in a row, never a fixed order.
+- Work comes first: while it listens or thinks there are no moods.
+- A mood is 2 to 7 seconds long. Eyes, lean and arms tell it; props are one or two colours, small signs (z, ?, a heart, a note) are white and fade while they rise.
+
+### Its sounds
+
+- Every sound belongs to a movement and starts on it: the crunch on the bite, the stomp when the foot lands.
+- Short and dry, made from simple tones and breath. Effects only, never a tune.
+- Soft when it is busy with itself, clearer when somebody plays with it.
+- Never over music, never in a call, and one switch turns off everything at once.
+- On a web page there is no sound before the first click, and none from things that are out of view.
+
 ## 10. Words
 
 - Friendly, short and plain. "I need a key to turn your voice into text. It is free."
@@ -233,6 +265,8 @@ WWWWWW.WWWSSS
 - Two white buttons next to each other
 - Coloured gradients, rainbow borders, neon glow or coloured shadows
 - Animations that loop only to look busy
+- Sound that can't be switched off, or that starts by itself in a meeting
+- A message that takes keys away from somebody who is typing
 
 ## 13. Web starter
 
