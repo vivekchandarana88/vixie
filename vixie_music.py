@@ -12,11 +12,13 @@ import time
 import uuid
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+import vixie_media
 import vixie_sounds
 import numpy as np
 
 from vixie_ears import GAME_GROUPS, USUAL, SoundTagger
 from vixie_games import Eye, GameMind, path_of_process
+from vixie_watch import says
 
 _ole = ctypes.WinDLL("ole32")
 _shell = ctypes.WinDLL("shell32")
@@ -474,8 +476,8 @@ _SESSIONS = _guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F")
 _CONTROL = _guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D")
 
 
-def _programs(output):
-    """The programs that make a sound on this device right now."""
+def _programs(output, running=None):
+    """The programs that make a sound on this device right now. running (a set) also gets those that play but are silent."""
     found = set()
     manager = output._activate(_SESSIONS)
     try:
@@ -490,12 +492,18 @@ def _programs(output):
                     parts.append(one.get(0, [_P], _METER))
                     v, pid = ctypes.c_float(), wt.DWORD()
                     parts[1].call(3, [ctypes.POINTER(ctypes.c_float)], ctypes.byref(v))
-                    if v.value > 0.002:
+                    state = ctypes.c_int()
+                    one.call(3, [ctypes.POINTER(ctypes.c_int)], ctypes.byref(state))
+                    if v.value > 0.002 or (running is not None and state.value == 1):
                         parts.append(one.get(0, [_P], _CONTROL))
                         parts[2].call(14, [ctypes.POINTER(wt.DWORD)], ctypes.byref(pid))
-                        path = path_of_process(pid.value) if pid.value else ""
+                        path = path_of_process(pid.value) if pid.value and pid.value != os.getpid() else ""
                         if path and not path.lower().endswith("audiodg.exe"):  # Windows itself, passing it on
-                            found.add(os.path.basename(path).lower())
+                            name = os.path.basename(path).lower()
+                            if v.value > 0.002:
+                                found.add(name)
+                            if running is not None and state.value == 1:
+                                running.add(name)
                 except OSError:
                     pass
                 finally:
@@ -524,6 +532,8 @@ class Heard:
 
 class MusicEar:
     START, STOP = 1.0, 1.8  # seconds of sound before joining, of silence before leaving
+    KNOWN, OVER = 0.7, 0.5  # the same when a player itself says "I play", or "I am paused"
+    ASK, GAME_ASK = 0.25, 1.0  # seconds between questions who plays
     HUSH = 0.18             # silence after which the dancing stops
     QUIET = 0.002
     DEAF = 12.0             # seconds until a silent device gets another chance
@@ -542,6 +552,10 @@ class MusicEar:
         self.report = None  # called with an unexpected error
         self.tune = self.talk = 0.0  # how much music and how much speech the last seconds held
         self.sources = set()         # the programs that make a sound now
+        self.running = None          # the programs whose sound is open, even while they are silent; None: not known
+        self.ask_now = False         # set by the UI: the game has just been left, look at once who plays
+        self._from = set()           # the programs the present music came from
+        self.players = {}            # what programs say about themselves: True plays, False paused
         self.sounding = False
         self.game = None    # the vixie_games.Game in front, set by the UI; None: listen for music
         self.scene = None   # what happens in the game: a vixie_games.GameMind, while one is in front
@@ -614,11 +628,17 @@ class MusicEar:
                     else:
                         found = tagger.groups(mind.recent, mind.rate)
                         mind.character.hear(found, dt)
-                    k = 1.0 - math.exp(-min(dt, 1.5) / 5.0)  # slowly: what kind of thing is playing
+                    k = 1.0 - math.exp(-min(dt, 1.5) / 3.0)  # slowly: what kind of thing is playing
                     self.tune += (max(found["music"], found.get("singing", 0.0)) - self.tune) * k
                     self.talk += (found["speech"] - self.talk) * k
                 except Exception as e:
                     print(f"[Music] Recogniser skipped a look ({e})")
+
+    def _all_quiet(self):
+        """Has the program that played been paused or closed? In a gap between two songs it still says that it plays."""
+        if any(self.players.values()):
+            return False
+        return bool(self._from) and all(p not in self.running or says(os.path.splitext(p)[0], self.players) is False for p in self._from)
 
     def _refresh(self, outs):
         """Current speaker/headphone devices, keeping the ones already known. Any app may play on any of them,
@@ -656,6 +676,11 @@ class MusicEar:
         blank, real = 0.0, False  # real: this source has delivered actual sound
         heard = silent = checked = fed = asked = 0.0
         last = time.monotonic()
+        try:
+            media = vixie_media.Players()
+        except Exception as e:  # without it the sound alone decides
+            media = None
+            print(f"[Music] Players can't be asked ({e})")
 
         def drop_source():
             nonlocal src, mind, blank, real
@@ -681,14 +706,19 @@ class MusicEar:
                         drop_source()
                     self.busy_screen = _fullscreen_app()
                 self._deaf = {k: v for k, v in self._deaf.items() if v > now}
-                if now - asked > 1.0:
-                    asked, who = now, set()
+                if self.ask_now or now - asked > (self.GAME_ASK if game is not None and not game.soft else self.ASK):
+                    asked, who, running, self.ask_now = now, set(), set(), False
                     for o in outs:
                         try:
-                            who |= _programs(o)
+                            who |= _programs(o, running)
                         except Exception:  # only a hint: without it the title and the sound decide
                             pass
-                    self.sources = who
+                    self.sources, self.running = who, running
+                    self._from = self._from | who if silent < self.STOP else who
+                    try:
+                        self.players = media.look() if media is not None else {}
+                    except Exception:
+                        self.players = {}
                 playing = self._loudest(outs)
                 sound = any(o.id not in self._deaf for o in playing)
                 if real and mind is not None:
@@ -696,10 +726,13 @@ class MusicEar:
                 if not self.playing and now < vixie_sounds.busy_until:
                     sound = None  # that was vixie itself, no music
                 heard, silent = (heard, silent) if sound is None else (heard + dt, 0.0) if sound else (0.0 if silent > 0.6 else heard, silent + dt)
-                self.sounding = silent < self.STOP and heard > 0.3
-                if (self.busy_screen or game is not None) or silent > self.STOP:
+                if sound and not self.sounding:
+                    asked = 0.0  # something starts: ask at once who it is
+                self.sounding = silent < self.STOP and heard > 0.1
+                over = silent > self.STOP or silent > self.OVER and self._all_quiet()
+                if (self.busy_screen or game is not None) or over:
                     self.playing = False
-                elif heard > self.START:
+                elif sound and (heard > self.START or heard > self.KNOWN and any(self.players.values())):
                     self.playing = True
                 if self.want_sound and (self.playing or (game is not None and playing)) or (game is not None and self.want_sound and src is not None):
                     if src is None:

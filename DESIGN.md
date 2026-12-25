@@ -1,6 +1,6 @@
 ---
 name: vixie design system
-version: 1.3.0
+version: 1.3.1
 made_for: vixie, its website, and anything that should look like it
 color:
   ink: "#FFFFFF"            # text and icons, always with one of the alphas below
@@ -231,6 +231,7 @@ The partner joins in at four moments: **Music, Videos, Games, Free time**. The s
 
 - The same gestures in every moment: drag moves it, the cross switches it off, a click plays with it, a right-click shows the switches.
 - Speaking is not a moment of the partner. That bubble always sits at the top centre.
+- It changes with the person, within about a second. A pause, a closed window or a new song never leaves the old moment standing.
 - The moments never mix: a song never brings popcorn, and a film score never brings a guitar.
 
 ### Its moods

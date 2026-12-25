@@ -707,6 +707,7 @@ class LiquidGlassIsland(QWidget):
         self._alone = False     # the partner is there without music
         self.game = None        # the game in front, see vixie_games
         self._game_at = self._top_at = 0.0
+        self._front_seen = None  # at the last look: the window in front, and whether something was to be heard
         self._game_left = 0.0   # since when it is no longer in front
         self._scene = self._quiet_scene = None
         self._clear_glass = False  # the live glass turned out too slow beside a game
@@ -1223,21 +1224,25 @@ class LiquidGlassIsland(QWidget):
         return self.state == "music" and self.game is not None and self.stage.gaming
 
     def _watch_games(self, now):
-        """Once a second: is a game in front? Everything that costs the game something is then put away."""
-        if now - self._game_at < 1.0:
+        """Is a game in front, or does a film play? At once when another window comes to the front, otherwise four times
+        a second, and once a second in a game. Everything that costs the game something is then put away."""
+        front = user32.GetForegroundWindow(), self.ear.sounding
+        if front == self._front_seen and now - self._game_at < (1.0 if self._in_game() else 0.25):
             return
-        self._game_at = now
+        self._game_at, self._front_seen = now, front
         try:
             game = vixie_games.front_game(_covers_screen, _exclusive_screen)
         except Exception as e:
             print(f"[Game] {e}")
             game = None
-        if game is None and not self._in_game():
-            game = self._what_is_watched(now)
-        if game is None and self.game is not None:
-            self._game_left = self._game_left or now
-            if now - self._game_left < 1.6:  # a short look at another window
+        if game is None and self._in_game():
+            if not self._game_left:
+                self._game_left, self.ear.ask_now = now, True
+            if now - self._game_left < 0.35:  # Windows shows something else for a moment while windows change
+                self._front_seen = None
                 return
+        if game is None:
+            game = self._what_is_watched(now)
         self._game_left = 0.0
         if game != self.game:
             self._set_game(game)
@@ -1258,7 +1263,8 @@ class LiquidGlassIsland(QWidget):
             return None
         ear = self.ear
         try:
-            return self._watcher.look(vixie_watch.windows(_covers_screen), ear.sources, ear.sounding, ear.tune, ear.talk, vixie_sounds.in_a_call(), dt)
+            return self._watcher.look(vixie_watch.windows(_covers_screen), ear.sources, ear.sounding, ear.tune, ear.talk, vixie_sounds.in_a_call(), dt,
+                                      ear.running, ear.players)
         except Exception as e:
             print(f"[Watch] {e}")
             return None

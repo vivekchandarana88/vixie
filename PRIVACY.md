@@ -27,8 +27,8 @@ What stays on your computer
   see what is going on: driving, walking, aiming, a menu, the message of a lost life. In a browser it does this
   only while the open tab is a game. All of this stays in memory. Nothing is stored or sent, and it never reads the
   game's files or memory.
-- To tell films, videos, podcasts and music apart, vixie looks at which program makes a sound and at the window
-  titles of browsers, media players and meeting apps. It keeps them in memory for as long as they play. Nothing
+- To tell films, videos, podcasts and music apart, vixie looks at which program makes a sound, at the window
+  titles of browsers, media players and meeting apps, and at what players tell Windows: playing or paused. It keeps them in memory for as long as they play. Nothing
   is stored or sent. It does not look at the picture of what you watch, apart from the glass effect.
 - To keep quiet in your calls, vixie looks in Windows whether another program is using the microphone right now.
   It does not learn what is said.

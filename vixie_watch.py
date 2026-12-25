@@ -108,22 +108,65 @@ class Show:
         return hash((self.name, self.kind))
 
 
+FRAME_APPS = ("netflix", "zunevideo", "zunemusic", "primevideo", "disney", "hotstar", "appletv", "hulu")
+ALIAS = {"firefox": "308046b0af4a39cb"}  # Firefox introduces itself to Windows with a number
+
+
+def says(base, players):
+    """What the program itself tells Windows: True plays, False paused, None nothing."""
+    names = FRAME_APPS if base in FRAMES else (base, ALIAS.get(base, base))
+    told = [on for name, on in (players or {}).items() if any(n in name for n in names)]
+    return any(told) if told else None
+
+
 class Watcher:
-    """Decides once a second. Keeps its answer while the same thing plays on, also when another window is in front."""
-    STAYS = 100.0  # seconds a paused film keeps its place
+    """Decides a few times a second. Keeps its answer while the same thing plays on, also when another window is in front,
+    and lets go at once when it is paused or closed. A silent scene is neither: the program still plays."""
+    GRACE = 0.7    # seconds after a pause or the end: the next episode may start
+    SILENT = 100.0, 40.0, 8.0  # the longest silent scene: the program says it plays, its sound is open, nothing is known
 
     def __init__(self):
         self.show = None
-        self._silent = 0.0
+        self._silent = self._gone = 0.0
+        self._spoke = False  # the program tells Windows when it plays
         self._sure = {}      # (program, title) -> what the sound said about it
         self._talk_t = self._tune_t = 0.0
         self._last = None
 
-    def look(self, windows, sources, sounding, tune, talk, in_call, dt):
+    def _alive(self, here, loud, running, players):
+        """Does this program still play, even if nothing is to be heard at the moment?"""
+        if here in loud:
+            return True
+        word = says(here, players)
+        if word is not None:
+            return word
+        if self._spoke:
+            return False  # it spoke before and is silent now: the tab or the player was closed
+        if running is None:
+            return not loud
+        return bool(running - set(BROWSERS)) if here in FRAMES else here in running
+
+    def _still_on(self, loud, running, players, dt):
+        here = self.show.name
+        word = says(here, players)
+        if self._alive(here, loud, running, players):
+            self._gone = 0.0
+            self._spoke = self._spoke or word is not None
+        else:
+            self._gone += dt
+        longest = self.SILENT[0 if word else 1 if running is not None else 2]
+        if self._gone > self.GRACE or self._silent > longest:
+            self.show, self._gone, self._spoke = None, 0.0, False
+
+    def look(self, windows, sources, sounding, tune, talk, in_call, dt, running=None, players=None):
         """windows: (program, title, covers the screen, in front) from front to back. sources: programs that make a sound now.
-        tune, talk: how much music and how much speech the last seconds held, 0..1. Returns a Show or None."""
+        tune, talk: how much music and how much speech the last seconds held, 0..1. running: programs whose sound is open, even
+        if silent. players: what programs say about themselves (vixie_media). Returns a Show or None."""
         self._silent = 0.0 if sounding else self._silent + dt
         loud = {_base(s) for s in sources}
+        running = None if running is None else {_base(s) for s in running}
+        if self.show is not None:
+            self._still_on(loud, running, players, dt)
         found = None
         for exe, title, covers, front in windows:
             kind = kind_of(exe, title)
@@ -135,21 +178,21 @@ class Watcher:
                     return None
                 continue
             here = _base(exe)
-            plays = not loud or here in loud or here in FRAMES
-            if not plays and not (self._silent < self.STAYS and self.show is not None and self.show.name == here):
+            hears = here in loud or here in FRAMES and bool(loud - set(BROWSERS)) or running is None and not loud
+            if not hears and not (self.show is not None and self.show.name == here):
                 continue
             if front or here in loud or found is None:
                 found = (here, clean(title), kind, covers and front)
             if front or here in loud:
                 break
         if found is None:
-            if self.show is not None and sounding and (not loud or self.show.name in loud):
+            if self.show is not None and (loud or sounding or running is not None):
                 return self.show  # another tab or window is in front, it plays on
-            if self._silent > 6.0 or loud and (self.show is None or self.show.name not in loud):
+            if self._silent > 6.0:
                 self.show = None
             # Nothing says what it is, but somebody talks and talks, and it is no call
             self._talk_t = self._talk_t + dt if sounding and talk > 0.55 and tune < 0.20 and not in_call else 0.0
-            if self.show is None and self._talk_t > 20.0:
+            if self.show is None and self._talk_t > 12.0:
                 self.show = Show(next(iter(loud), "voice"), "podcast")
             return self.show
         here, title, kind, full = found
@@ -159,17 +202,17 @@ class Watcher:
         if kind.endswith("?") and sounding:
             self._tune_t = self._tune_t + dt if tune > 0.55 and talk < 0.25 else max(0.0, self._tune_t - dt)
             self._talk_t = self._talk_t + dt if talk > 0.50 and tune < 0.25 else max(0.0, self._talk_t - dt)
-            if kind == "video?" and self._tune_t > 9.0:
+            if kind == "video?" and self._tune_t > 6.0:
                 self._sure[key] = "song"
-            elif kind == "song?" and self._talk_t > 22.0:
+            elif kind == "song?" and self._talk_t > 16.0:
                 self._sure[key] = "podcast"
             elif self._sure.get(key) == "song" and kind == "video?" and self._talk_t > 8.0 or self._sure.get(key) == "podcast" and self._tune_t > 12.0:
                 self._sure.pop(key)
             if len(self._sure) > 60:
                 self._sure.pop(next(iter(self._sure)))
         kind = self._sure.get(key, kind.rstrip("?"))
-        if kind == "song" or self._silent > self.STAYS or (self.show is None and not sounding):
-            self.show = None
+        if kind == "song" or (self.show is None and not sounding):
+            self.show, self._gone, self._spoke = None, 0.0, False
         else:
             self.show = Show(here, kind, full)
         return self.show

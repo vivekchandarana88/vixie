@@ -1,5 +1,13 @@
 # What is new
 
+## 1.9.1
+
+- **The partner changes with you, in about a second.** Pause a film, close it or leave a game, and the partner is with you again at once. After a paused film it used to sit there with its popcorn for up to 100 seconds. Every change between Music, Videos, Games and Free time is faster now.
+- **It knows a pause from a silent scene.** vixie now reads what players tell Windows, "playing" or "paused", the same sign the media keys use. So it stays through a quiet scene and leaves when you press pause.
+- The next episode or the next song may take a moment to start: the partner waits for it instead of jumping back and forth.
+- **Fixed:** after a film ended, the partner could dance for a moment although no music played.
+- **Fixed:** its own small sounds could count as a program that plays.
+
 ## 1.9.0
 
 - **The partner watches with you.** Films, videos and podcasts, in the browser, VLC and other players. It puts on 3D glasses, eats popcorn and a samosa, laughs along, claps, cheers, cries at sad scenes, hides from frightening music and jumps when something bangs. It dances in its seat when the film has a song, says "sh!" and nods off when nothing happens. With a podcast it talks into its own microphone.

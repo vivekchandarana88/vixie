@@ -1,23 +1,139 @@
 <p align="center"><img src="vixie_icon.png" width="96" alt="vixie icon"></p>
 <h1 align="center">vixie</h1>
-<p align="center">Speak, and clean text appears where your cursor is.<br>A small dictation app for Windows, made of live liquid glass.</p>
+<p align="center">You speak, and clean text appears where your cursor is.<br>A small dictation app for Windows, made of live liquid glass, with a pixel robot that keeps you company.</p>
 <p align="center"><a href="https://github.com/vivekchandarana88/vixie/releases/latest"><b>Download for Windows</b></a></p>
+<p align="center"><a href="#you-speak-vixie-types">Speaking</a> · <a href="#the-partner">The partner</a> · <a href="#install">Install</a> · <a href="#shortcuts">Shortcuts</a> · <a href="#your-privacy">Privacy</a></p>
 
 ![The three pages of the vixie window, and the island while it listens, thinks, plays guitar and drums and eats a cookie](docs/vixie.png)
 
-## What it does
+## You speak, vixie types
+
+Hold **Alt** and press **Space**, speak, then press Alt and Space again. That is all.
 
 <p align="center"><img src="docs/speak.gif" width="640" alt="Alt and Space are pressed, the island listens and thinks, and the clean sentence appears in the text field"></p>
 
-- **Dictate anywhere.** Hold Alt and press Space, speak, then press Alt and Space again. vixie writes what you meant, without the "um" and the "sorry, I mean", and pastes it into the app you are using.
+- **In any app.** The text lands where your cursor is: a chat, a mail, a document.
+- **What you meant, not every word.** vixie leaves out the "um" and understands "sorry, I mean".
 - **English, Hindi and Gujarati**, mixed the way people really talk. Hinglish and Gujlish are written in Latin letters.
-- **An island that stays out of the way** at the top of your screen, and a panel with your transcript, the raw text and a short history.
-- **A partner.** When music plays, a pixel robot dances to the beat. It hears whether someone sings and which instrument leads, then picks up the microphone, guitar, drums, keys or DJ desk. Without music it keeps you company: it watches your mouse, gets bored, has a cookie or falls asleep.
-- **It watches with you.** Popcorn, 3D glasses, laughter and frights with films, videos and podcasts, also in full screen. See [with films](#with-films).
-- **It plays along in games.** In a racing game it sits in a small car and steers with you, in a sword fight it swings a sword. It hears what happens, on your computer and without internet. See [in games](#in-games).
-- **A character you can play with.** Click the robot and it laughs, dances or falls in love. Click it too often and it gets angry. See [what it does](#the-robot).
+- **Out of the way.** A small island at the top of the screen, and a panel with your transcript, the raw text and a short history.
 
-![The robot playing guitar, drums, keys and DJ desk, singing and jumping](docs/music-partner.gif)
+## The partner
+
+When you are not speaking, a small robot lives in the island. It joins in with whatever you are doing, and changes within about a second when you do. There are four moments:
+
+| Moment | It comes when | In short |
+|---|---|---|
+| [Music](#music) | A song plays, in any player or on any website | Plays the instrument that leads |
+| [Videos](#videos) | A film, a video or a podcast plays | Watches with you |
+| [Games](#games) | You play, also in the browser | Does what you do |
+| [Free time](#free-time) | Nothing else is going on | Passes the time beside you |
+
+### Music
+
+Turn on a song and it gets its instruments out.
+
+<p align="center"><img src="docs/pill-music.gif" width="600" alt="The robot plays guitar, then drums, then sings, and a wave of dots follows the song"></p>
+<p align="center"><img src="docs/music.gif" width="840" alt="The robot with guitar, drums, keys, DJ desk and microphone, jumping, and waving when a song starts and ends"></p>
+
+| It notices | It does |
+|---|---|
+| A song starts | Waves hello |
+| A guitar, drums, keys or electronic sounds lead | Picks up the same instrument, on the beat |
+| Somebody sings | Takes the microphone, and its mouth follows the voice |
+| Only the beat | Jumps to it |
+| The song is paused or ends | Waves goodbye |
+
+**How it knows.** A sound recogniser tells singing and instruments apart, and a beat tracker keeps it in time with the band.
+
+**Good to know.** A song stays a song: here it only plays and dances, it never brings the popcorn.
+
+### Videos
+
+Start a film and it sits down next to you, also in full screen.
+
+<p align="center"><img src="docs/pill-videos.gif" width="600" alt="The robot with popcorn and 3D glasses laughs, gets a fright and dances, and the wave of dots changes with every scene"></p>
+<p align="center"><img src="docs/videos.gif" width="840" alt="The robot with a film: popcorn, a samosa, dancing, cheering, a bang, scary music, a sad scene, laughing, quiet, asleep, and with a video and a podcast"></p>
+
+| It notices | It does |
+|---|---|
+| A film | Puts on 3D glasses and eats popcorn, now and then a samosa |
+| A song in the film | Dances in its seat |
+| Laughter, applause, cheering | Laughs, claps, cheers |
+| A bang, a scream | Jumps, and the popcorn flies |
+| Frightening music, a sad scene | Hides behind the bucket, cries |
+| Nothing for a long time | Nods off |
+| A video | Leans back with a drink |
+| A podcast | Talks along into its own microphone |
+| You pause or close it | Puts everything away |
+
+**How it knows.** vixie looks at which program plays and at the title of its window. Only where the title says nothing, the sound decides. It knows browsers, streaming sites, VLC and most other players.
+
+**Good to know.** A silent scene is no pause: it keeps watching. It leaves the screen to presentations and to calls in full screen.
+
+### Games
+
+Start a game and it takes part. You drive, it drives. You aim, it aims.
+
+<p align="center"><img src="docs/pill-games.gif" width="600" alt="The robot sits in a small red car, leans into the bends, skids and crashes, and a road of dots bends beside it"></p>
+<p align="center"><img src="docs/games.gif" width="840" alt="The robot in games: driving, sword, bow, magic, boxing, cover, riding, flying, football, building, sailing, with a gamepad, aiming, in a helicopter, knocked out and relieved"></p>
+
+| It notices | It does |
+|---|---|
+| You drive | Sits in a small car and steers with your controller or keys |
+| You aim | Holds a rifle with a scope, one eye closed |
+| You fly | Sits in its own helicopter or plane |
+| A fight | Swings its sword, draws a bow, boxes, or takes cover when shots fall |
+| Magic, football, building, riding, sailing | Staff, ball, pickaxe, horse, boat |
+| Skids, crashes, sirens, explosions, cheering | Reacts to each of them |
+| You lose a life | Falls over |
+| A close call | Wipes its forehead |
+| Any other game | Plays with a gamepad |
+
+**How it knows.** The name of the game says what is likely, a small picture recogniser sees what is going on, your buttons set the moment, and sounds add to it. vixie reads nothing from the memory of the game and puts nothing into it.
+
+**Good to know.** A few things are different while you play:
+
+- An installed game has to run as a **borderless window**. In exclusive full screen Windows shows nothing else on top.
+- The hotkeys are **Ctrl + Alt** + Space, Esc or Backspace, so that nothing starts by accident. Hold Ctrl + Alt to drag the robot as well. All other clicks go to the game.
+- It stays light: the glass looks at the screen at most 20 times a second, and the robot is drawn 30 times a second.
+- Losing a life is recognised by red messages like "WASTED" and "YOU DIED". Games that show it differently are not recognised yet.
+
+### Free time
+
+No music, no film, no game? Then it has free time, just like you.
+
+<p align="center"><img src="docs/pill-free.gif" width="600" alt="The robot eats a cookie, falls in love and yawns in its small bubble"></p>
+<p align="center"><img src="docs/free.gif" width="840" alt="The robot watches, yawns, eats, drinks tea, laughs, is in love, angry, whistles, dances, plays, sneezes and sleeps"></p>
+
+| It notices | It does |
+|---|---|
+| Your mouse | Follows it with its eyes |
+| Nothing in particular | Now and then looks around, yawns, eats a cookie, drinks tea, sneezes, whistles or dances |
+| You click it | Laughs, dances, plays or falls in love |
+| Five quick clicks | Gets angry |
+| You rush at it with the mouse | Gets a fright |
+| You are away for some minutes | Sleeps, and wakes with a start when you come back |
+
+**How it knows.** It only looks at your mouse and at how long the computer has been idle. Its moods come at random, never the same one twice in a row.
+
+**Good to know.** It stays where you put it, and it is the quietest of the four: no wave, only the robot.
+
+### Move it, send it away, choose when it comes
+
+<p align="center"><img src="docs/cross.gif" width="480" alt="The robot is dragged onto the cross and is gone. Called again, it waves"></p>
+
+This works the same in all four moments:
+
+| You | What happens |
+|---|---|
+| Drag it | It stays where you let go |
+| Drag it onto the cross | It is gone. **Alt + Backspace** brings it back |
+| Right-click it, or open **Settings → Partner** | Each moment has its own switch. Leave only Games on, and it comes only for games |
+| **Settings → Sounds** | Turns off the small sounds it makes |
+
+Its sounds are never heard over your music, your film or your game, and not while another program uses the microphone, so your meetings stay quiet.
+
+Everything the partner recognises, it recognises **on your computer, without internet**.
 
 ## Install
 
@@ -31,71 +147,6 @@ vixie tells you when a new version is out. **Settings → Check for updates** in
 ### Smart App Control
 
 Some Windows 11 computers only run apps from publishers that Microsoft already knows. vixie is not signed yet, so it is blocked there, and Windows [has no way to allow a single app](https://support.microsoft.com/kb/5008908). You can wait for a signed version, or turn Smart App Control off for the whole computer in **Windows Security → App & browser control**. That lowers the protection against every unknown app, not only for vixie, so please do it only if you are comfortable with that.
-
-## The robot
-
-<p align="center"><img src="docs/moods.gif" width="840" alt="The robot watches, yawns, eats, drinks tea, laughs, is in love, angry, whistles, dances, plays, sneezes and sleeps"></p>
-
-| When | What it does |
-|---|---|
-| Music plays | Plays the instrument that leads, sings along, or jumps to the beat |
-| No music | Watches your mouse. Now and then, at random, it looks around, yawns, eats a cookie, drinks tea, laughs, sneezes, whistles, dances or plays something for itself |
-| You click it | It is happy: it laughs, dances, plays or falls in love |
-| Five quick clicks | It gets angry |
-| You rush at it with the mouse | It gets a fright |
-| You are away for some minutes | It sleeps, and wakes with a start when you come back |
-| You drag it | A cross appears below it. Let go there and it is gone |
-| vixie listens or thinks | The robot in the window listens and thinks along |
-
-<p align="center"><img src="docs/cross.gif" width="480" alt="The robot is dragged onto the cross and is gone. Called again, it waves"></p>
-
-### With films
-
-Start a film, a video or a podcast, in the browser, VLC or another player. The partner notices by itself.
-
-<p align="center"><img src="docs/films.gif" width="840" alt="The robot with a film: popcorn, a samosa, dancing, cheering, a bang, scary music, a sad scene, laughing, quiet, asleep, and with a video and a podcast"></p>
-
-| It hears or sees | It does |
-|---|---|
-| A film | 3D glasses, popcorn, now and then a samosa |
-| A song in the film | Dances in its seat |
-| Laughter, applause, cheering | Laughs, claps, cheers |
-| A bang, a scream | Jumps, the popcorn flies |
-| Frightening music, a sad scene | Hides behind the bucket, cries |
-| Nothing for a long time | Nods off |
-| A video | Leans back with a drink |
-| A podcast | Talks along into a microphone |
-
-- vixie looks at the program that makes the sound and at the title of its window. Only where the title says nothing, the sound decides.
-- Music stays music: with songs it only plays instruments and dances.
-- It leaves the screen to presentations and to calls in full screen.
-
-### In games
-
-<p align="center"><img src="docs/drive.gif" width="600" alt="The robot sits in a small red car, leans into the bends, skids and crashes, and a road of dots bends beside it"></p>
-<p align="center"><img src="docs/games.gif" width="840" alt="The robot in games: driving, sword, bow, magic, boxing, cover, riding, flying, football, building, sailing, with a gamepad, aiming, in a helicopter, knocked out and relieved"></p>
-
-| You play | It |
-|---|---|
-| Racing, or you get into a car | Sits in a small car and steers with your controller or keys |
-| Sword fights | Swings its sword on the blows, draws a bow, rides |
-| Shooters | Takes cover, and ducks when shots fall |
-| Magic, boxing, football, building, flying, sailing | Staff, gloves, ball, pickaxe, plane, boat |
-| Aiming | Holds a rifle with a scope, one eye closed |
-| Helicopters | Sits in its own helicopter |
-| Anything else | Plays with a gamepad |
-
-- The name of the game says what is likely, a small picture recogniser sees what is going on: driving, walking, aiming, flying, a menu. Your buttons set the moment, sounds add to it. Sirens, crashes, squealing tyres, explosions, cheering and roars get their own reaction.
-- vixie listens to the sound of the computer, reads the game controller, the driving keys and the aim button, and looks at a small picture of the game about once a second. It reads nothing from the game's memory and puts nothing into the game. It works without internet.
-- **Games in the browser** work too, on Poki, CrazyGames and other game sites. The title of the tab says which kind of game it is.
-- It stays light: the glass looks at the screen at most 20 times a second beside a game, the robot is drawn 30 times a second, and every click goes to the game. On a slow computer the glass becomes clear and costs nothing.
-- A game that is installed has to run as a **borderless window**. In exclusive full screen Windows shows nothing else on top.
-- The hotkeys are **Ctrl + Alt** + Space, Esc or Backspace in games, so that Alt and Space don't start a recording while you play.
-- When you lose a life it falls over, and after a long fight or a close call it wipes its forehead. vixie finds red messages like "WASTED" and "YOU DIED". Games that show it differently are not recognised yet.
-- **Settings → Partner** says when it comes: **Music**, **Videos**, **Games**, **Free time**. Leave only Games on, and it comes only for games.
-- To move it in a game, or to throw it onto the cross, hold **Ctrl + Alt** and drag. All other clicks go to the game.
-
-Every movement has a small sound. **Settings → Sounds** turns them all off. They are never heard over your music or in a game, and not while another program uses the microphone, so your meetings stay quiet.
 
 ## Shortcuts
 
@@ -149,6 +200,7 @@ python -m venv .venv
 | `vixie_keys.py` | What each key press means |
 | `vixie_games.py` | Which game is in front, and what happens in it |
 | `vixie_watch.py` | Films, videos and podcasts: what is watched, and what happens in it |
+| `vixie_media.py` | What players tell Windows: playing or paused |
 | `vixie_eyes.py` | What the picture of a game shows, on numpy |
 | `vixie_sounds.py` | The small sounds, made from numbers |
 | `vixie_ui.py` | Liquid glass, controls, icons, the robot |
