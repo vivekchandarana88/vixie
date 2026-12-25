@@ -3297,8 +3297,8 @@ class _ApiKeyDialog(LiquidWindow):
         if not problem:
             save_gemini_api_key(self._key)
             s = _load_vixie_settings()
-            self._say("Connected. " + ("Press Esc twice, then Space, and speak." if s["hold_key"] == "off" else
-                                       f"Hold {key_label(HOLD_OPTIONS, s['hold_key'])}, press {key_label(LISTEN_OPTIONS, s['listen_hotkey'])} and speak."),
+            self._say("Connected. " + (f"Press {key_label(SHOW_OPTIONS, s['show_hotkey'])}, then {key_label(LISTEN_OPTIONS, s['listen_hotkey'])}, and speak." if s["hold_key"] == "off" else
+                                       f"Hold {key_label(HOLD_OPTIONS, s['hold_key'])}, press {key_label(LISTEN_OPTIONS, 'space' if s['listen_hotkey'] == 'ralt' else s['listen_hotkey'])} and speak."),
                       "rgb(90, 230, 130)")
             self.edit.setReadOnly(True)
             self.save_btn.setText("Connected")
@@ -3758,7 +3758,7 @@ class _VixieSettingsWindow(LiquidWindow):
         row = _QHBoxLayout()
         row.setSpacing(ui(8))
         report = self.add_control(PixelButton("Report a problem", "open", height=44))
-        report.setToolTip("Tell us about a mistake or an unsuitable text")
+        report.setToolTip("Report a mistake or an unsuitable text")
         report.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(ISSUES)))
         row.addWidget(report, 1)
         quit_btn = self.add_control(PixelButton("Quit vixie", "power", height=44, color=QColor(255, 158, 150)))

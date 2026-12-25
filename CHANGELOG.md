@@ -1,5 +1,10 @@
 # What is new
 
+## 1.9.4
+
+- **Fixed:** after connecting the key, vixie always named Esc and Space, also when you had chosen other keys without a hold key. Now it names yours.
+- Screen readers call it by its name: vixie.
+
 ## 1.9.3
 
 - There is only one name now: vixie. In Settings, **Show vixie** has a switch each for Music, Videos, Games and Free time, and the right-click menu says **Hide vixie**.
