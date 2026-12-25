@@ -3,9 +3,11 @@
 <p align="center">Speak, and clean text appears where your cursor is.<br>A small dictation app for Windows, made of live liquid glass.</p>
 <p align="center"><a href="https://github.com/vivekchandarana88/vixie/releases/latest"><b>Download for Windows</b></a></p>
 
-![The vixie panel, its settings and the island](docs/vixie.png)
+![The three pages of the vixie window, and the island while it listens, thinks, plays guitar and drums and eats a cookie](docs/vixie.png)
 
 ## What it does
+
+<p align="center"><img src="docs/speak.gif" width="640" alt="Alt and Space are pressed, the island listens and thinks, and the clean sentence appears in the text field"></p>
 
 - **Dictate anywhere.** Hold Alt and press Space, speak, then press Alt and Space again. vixie writes what you meant, without the "um" and the "sorry, I mean", and pastes it into the app you are using.
 - **English, Hindi and Gujarati**, mixed the way people really talk. Hinglish and Gujlish are written in Latin letters.
@@ -30,6 +32,8 @@ Some Windows 11 computers only run apps from publishers that Microsoft already k
 
 ## The robot
 
+<p align="center"><img src="docs/moods.gif" width="840" alt="The robot watches, yawns, eats, drinks tea, laughs, is in love, angry, whistles, dances, plays, sneezes and sleeps"></p>
+
 | When | What it does |
 |---|---|
 | Music plays | Plays the instrument that leads, sings along, or jumps to the beat |
@@ -40,6 +44,8 @@ Some Windows 11 computers only run apps from publishers that Microsoft already k
 | You are away for some minutes | It sleeps, and wakes with a start when you come back |
 | You drag it | A cross appears below it. Let go there and it is gone |
 | vixie listens or thinks | The robot in the window listens and thinks along |
+
+<p align="center"><img src="docs/cross.gif" width="480" alt="The robot is dragged onto the cross and is gone. Called again, it waves"></p>
 
 Every movement has a small sound. **Settings → Sounds** turns them all off. They are never heard over your music, and not while another program uses the microphone, so your meetings stay quiet.
 
@@ -56,6 +62,8 @@ Every movement has a small sound. **Settings → Sounds** turns them all off. Th
 | Esc | Cancel or hide |
 
 All but Tab and the single Esc can be changed under Keys, also the key you hold.
+
+<p align="center"><img src="docs/keys.png" width="420" alt="The page Keys in the vixie window"></p>
 
 ## Your privacy
 
