@@ -16,7 +16,7 @@ color:
   danger-text: "#FF9E96"    # quit, delete
 scene:                      # what lies behind the glass
   black: "#050505"          # top
-  grey: "#585858"           # bottom
+  gray: "#585858"           # bottom
   light: "#FFFFFF"          # one lit edge: 82% at the edge, fading to nothing
 type:
   family: "Geist Pixel"     # SIL Open Font License 1.1
@@ -65,15 +65,15 @@ The block above holds the exact values. If a sentence below and a value above di
 
 ## 1. Five rules
 
-1. **Glass is clear, never foggy.** You must recognise what is behind it.
+1. **Glass is clear, never foggy.** You must recognize what is behind it.
 2. **One font, one weight.** Geist Pixel for every word. Make text bigger or softer to change its importance, never bold.
 3. **Everything you can press is a pill.** Cards are rounded, buttons are fully round.
 4. **Nothing appears or disappears suddenly.** Everything moves on a spring and can turn around halfway.
 5. **One thing moves at a time.** When nothing happens, the screen is calm.
 
-## 2. Colour
+## 2. Color
 
-Everything is black, grey and white. Depth comes from **light**, not from colour.
+Everything is black, gray and white. Depth comes from **light**, not from color.
 
 | Use | Value |
 |---|---|
@@ -87,12 +87,12 @@ Everything is black, grey and white. Depth comes from **light**, not from colour
 
 - Red, green and yellow are **signals**. Use them as a dot, an icon or one short word. Never as decoration.
 - At most **one** solid white button per view. It is the thing you want people to do.
-- **The scene** is what lies behind the glass on a web page or a poster. It is black at the top and grey at the bottom, with **one lit edge**: a line that starts almost white and fades out softly to one side, like light catching the rim of a dark sheet. The edge is out of focus at the top and gets sharp further down.
-- One lit edge per view, two at most in a very wide picture. No coloured gradients, no glow in the middle of nowhere.
+- **The scene** is what lies behind the glass on a web page or a poster. It is black at the top and gray at the bottom, with **one lit edge**: a line that starts almost white and fades out softly to one side, like light catching the rim of a dark sheet. The edge is out of focus at the top and gets sharp further down.
+- One lit edge per view, two at most in a very wide picture. No colored gradients, no glow in the middle of nowhere.
 - The scene must stay visible behind the glass. Glass over flat black looks dead, so let it cross the lit edge.
 - Text never stands directly on the lit edge. Put glass under it.
 - The app itself floats over the user's own screen, so it brings no scene of its own.
-- Colour may come from **content**: a photo, a client's work, a picture of a product.
+- Color may come from **content**: a photo, a client's work, a picture of a product.
 
 ## 3. Type
 
@@ -117,11 +117,11 @@ Light comes from the **top left**. That decides everything else.
 | Part | How it looks |
 |---|---|
 | Bend | The picture behind bends in the outer 58 px, strongest at the very edge, and fans out softly around corners |
-| Colour split | In the app a little rainbow where the glass bends most. On the web none, so pages stay black and white |
+| Color split | In the app a little rainbow where the glass bends most. On the web none, so pages stay black and white |
 | Glow | A soft white light inside the left edge. Gone after 200 px |
 | Frost | Almost none |
 | Edge line | 1 px. Bright at top left (96%), nearly gone at the other two corners (16%), half bright at bottom right (49%) |
-| Body | The picture keeps its colour (+32% saturation), and bright areas are toned down so that white text stays readable |
+| Body | The picture keeps its color (+32% saturation), and bright areas are toned down so that white text stays readable |
 | Shadow | One soft shadow, 5 px down, 24 px wide, 24% black |
 
 - The toning is the same over the whole surface. A darker middle looks like a dirty patch.
@@ -184,8 +184,8 @@ Every movement is a spring: *response* is how fast, *damping* is how much it bou
 | **Dropdown** | A pill that opens a rounded dark list. Rows are 34 high, the highlight follows the pointer |
 | **Card** | Corner 26, title 16, light edge line |
 | **Status** | A 7 px dot and one lowercase word: "ready", "listening 0:04" |
-| **Wave** | A grid of dots, 9 high. Resting: one breathing line. Listening: follows the voice. Thinking: a bump sweeping from side to side. With films every scene has its own: a film strip, an equaliser for a song, fireworks for cheering, a blast, a racing heartbeat, rain |
-| **Island** | A black-glass pill at the top centre for things happening right now. It grows for more content and shrinks away when done |
+| **Wave** | A grid of dots, 9 high. Resting: one breathing line. Listening: follows the voice. Thinking: a bump sweeping from side to side. With films every scene has its own: a film strip, an equalizer for a song, fireworks for cheering, a blast, a racing heartbeat, rain |
+| **Island** | A black-glass pill at the top center for things happening right now. It grows for more content and shrinks away when done |
 | **Message** | A small pill with an icon and two or three words. The more there is left to do, the longer it stays: done 1.2 s, your turn 4 s, a problem 4 s. It waits while the mouse is on it |
 | **Cross** | A round drop of glass with a cross. It comes up below something that is being dragged and swells when it is close. Letting go there puts the thing away |
 | **Sound switch** | One icon: a note. Off, the note is dimmed and a bright line crosses it |
@@ -215,7 +215,7 @@ WWWWWW.WWWSSS
 ```
 
 - Ready: it looks around and blinks. Listening: the knobs bounce and the slot glows red with the voice. Thinking: it looks up. Done: smiling eyes, green slot.
-- Always draw it with sharp square pixels, at whole-number sizes. Never smooth, tilt, outline or recolour it.
+- Always draw it with sharp square pixels, at whole-number sizes. Never smooth, tilt, outline or recolor it.
 - One robot per view. It is a character, not a pattern.
 
 ### Its four moments
@@ -230,7 +230,7 @@ vixie joins in with **Music, Videos, Games** and in your **Free time**. The same
 | Free time | Its moods, see below |
 
 - The same gestures in every moment: drag moves it, the X switches it off, a click plays with it, a right-click shows the switches.
-- Speaking is separate. That bubble always sits at the top centre.
+- Speaking is separate. That bubble always sits at the top center.
 - It changes with the person, within about a second. A pause, a closed window or a new song never leaves the old moment standing.
 - The moments never mix: a song never brings popcorn, and a film score never brings a guitar.
 
@@ -248,7 +248,7 @@ With nothing to do it stands still and looks at the mouse. Now and then it does 
 
 - Never the same mood twice in a row, never a fixed order.
 - Work comes first: while it listens or thinks there are no moods.
-- A mood is 2 to 7 seconds long. Eyes, lean and arms tell it; props are one or two colours, small signs (z, ?, a heart, a note) are white and fade while they rise.
+- A mood is 2 to 7 seconds long. Eyes, lean and arms tell it; props are one or two colors, small signs (z, ?, a heart, a note) are white and fade while they rise.
 
 ### Its sounds
 
@@ -270,18 +270,18 @@ The full tone of voice is in [TONE.md](TONE.md). In short:
 ## 11. Can everyone use it?
 
 - White text on glass must reach a contrast of 4.5 to 1 **on the brightest thing that can be behind it**. Test it over plain white.
-- Never show a state by colour alone. The red dot always comes with "listening".
+- Never show a state by color alone. The red dot always comes with "listening".
 - Everything works with the keyboard, and the focus ring is visible.
 - Touch targets are at least 44 px.
 - If the browser can't bend the picture, it gets plain toned glass. The page must still look finished.
 
 ## 12. Never
 
-- Milky or grey glass, or a dark patch in the middle
+- Milky or gray glass, or a dark patch in the middle
 - Bold text, a second font, capitals or wide letter spacing
 - Square corners on anything pressable
 - Two white buttons next to each other
-- Coloured gradients, rainbow borders, neon glow or coloured shadows
+- Colored gradients, rainbow borders, neon glow or colored shadows
 - Animations that loop only to look busy
 - Sound that can't be switched off, or that starts by itself in a meeting
 - A message that takes keys away from somebody who is typing
@@ -309,7 +309,7 @@ Load the font from your own site. This CSS works on its own; the script adds the
   --danger-text: #FF9E96;
 
   --scene-black: #050505;
-  --scene-grey: #585858;
+  --scene-gray: #585858;
   --edge-at: 46%;            /* where the lit edge crosses the page */
   --lit-edge: linear-gradient(59deg, transparent var(--edge-at),
     rgb(255 255 255 / .82) calc(var(--edge-at) + .1%), rgb(255 255 255 / .60) calc(var(--edge-at) + 4%),
@@ -359,7 +359,7 @@ body::before, body::after {
   position: fixed;
   inset: 0;
   z-index: -2;
-  background: var(--lit-edge), linear-gradient(200deg, var(--scene-black) 25%, #1C1C1C 60%, var(--scene-grey));
+  background: var(--lit-edge), linear-gradient(200deg, var(--scene-black) 25%, #1C1C1C 60%, var(--scene-gray));
 }
 body::after {
   inset: -40px;
@@ -463,7 +463,7 @@ export function pixels(rows, cell = 4) {
   const ink = { W: "#FAFAFC", S: "#C8CAD0", D: "#80838C", K: "#0D0D10", E: "#FFFFFF" };
   const c = rows.flatMap((row, y) => [...row].map((ch, x) => ink[ch]
     ? `<rect x="${x}" y="${y}" width="1" height="1" fill="${ink[ch]}"/>` : ""));
-  return `<svg role="img" aria-label="vixie, a small white robot" width="${rows[0].length * cell}" height="${rows.length * cell}" viewBox="0 0 ${rows[0].length} ${rows.length}" shape-rendering="crispEdges">${c.join("")}</svg>`;
+  return `<svg role="img" aria-label="vixie" width="${rows[0].length * cell}" height="${rows.length * cell}" viewBox="0 0 ${rows[0].length} ${rows.length}" shape-rendering="crispEdges">${c.join("")}</svg>`;
 }
 
 // Real bending glass for every .glass element. Only Chromium browsers can do this;
@@ -474,7 +474,7 @@ export function bendGlass(root = document) {
   const holder = document.createElement("div");
   holder.innerHTML = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"></svg>`;
   const svg = document.body.appendChild(holder.firstChild);
-  // Bright areas are toned down, dark ones keep their colour
+  // Bright areas are toned down, dark ones keep their color
   const tone = Array.from({ length: 17 }, (_, i) => { const x = i / 16, y = x * .74 / (1 + 1.8 * x); return (y + (1 - y) * .045).toFixed(3); }).join(" ");
   let count = 0;
 
@@ -545,11 +545,11 @@ Example:
 
 When you build something in this style:
 
-1. Read the values at the top first. Use them by name. Don't invent new colours, sizes or timings.
+1. Read the values at the top first. Use them by name. Don't invent new colors, sizes or timings.
 2. Start from the CSS and script in section 13 and copy them without changes.
-3. Before you finish, check: one font and one weight, one white button per view, every icon made of dots, no coloured gradients, something visible behind the glass, text readable over plain white, keyboard and reduced motion working.
+3. Before you finish, check: one font and one weight, one white button per view, every icon made of dots, no colored gradients, something visible behind the glass, text readable over plain white, keyboard and reduced motion working.
 4. If something isn't covered here, choose the calmer option and say so.
 
-## 15. Licence
+## 15. License
 
-The text and code in this file are part of vixie and use its licence, GPL 3. Geist Pixel has its own licence, the SIL Open Font License. The name vixie and the robot belong to this project: please give your own product its own character.
+The text and code in this file are part of vixie and use its license, GPL 3. Geist Pixel has its own license, the SIL Open Font License. The name vixie and the robot belong to this project: please give your own product its own character.

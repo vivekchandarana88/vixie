@@ -909,7 +909,7 @@ class Robot(QAbstractButton):
         self.setFixedSize(math.ceil(self.cell * 23), math.ceil(self.cell * 21))  # room for leaning, hopping and wobbling knobs
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.setAccessibleName("vixie robot")
+        self.setAccessibleName("vixie")
         self.pressed.connect(self._poke)
         self.life = Stage()  # the same moods as the music partner
         self.life.say = self._say
