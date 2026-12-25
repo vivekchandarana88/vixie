@@ -51,7 +51,7 @@ Some Windows 11 computers only run apps from publishers that Microsoft already k
 ### In games
 
 <p align="center"><img src="docs/drive.gif" width="600" alt="The robot sits in a small red car, leans into the bends, skids and crashes, and a road of dots bends beside it"></p>
-<p align="center"><img src="docs/games.gif" width="840" alt="The robot in twelve kinds of games: driving, sword, bow, magic, boxing, cover, riding, flying, football, building, sailing and with a gamepad"></p>
+<p align="center"><img src="docs/games.gif" width="840" alt="The robot in games: driving, sword, bow, magic, boxing, cover, riding, flying, football, building, sailing, with a gamepad, aiming, in a helicopter, knocked out and relieved"></p>
 
 | You play | It |
 |---|---|
@@ -59,14 +59,18 @@ Some Windows 11 computers only run apps from publishers that Microsoft already k
 | Sword fights | Swings its sword on the blows, draws a bow, rides |
 | Shooters | Takes cover, and ducks when shots fall |
 | Magic, boxing, football, building, flying, sailing | Staff, gloves, ball, pickaxe, plane, boat |
+| Aiming | Holds a rifle with a scope, one eye closed |
+| Helicopters | Sits in its own helicopter |
 | Anything else | Plays with a gamepad |
 
-- The name of the game says what is likely, the sound decides. Sirens, crashes, squealing tyres, explosions, cheering and roars get their own reaction.
-- vixie listens to the sound of the computer and reads the game controller, nothing else. It reads nothing from the game's memory and puts nothing into the game. It works without internet.
-- In a game the live glass is off, the robot is drawn 30 times a second, and every click goes to the game.
-- The game has to run as a **borderless window**. In exclusive full screen Windows shows nothing else on top.
+- The name of the game says what is likely, the sound and your hands decide. It drives when you hold the gas, and aims while you hold the aim button. Sirens, crashes, squealing tyres, explosions, cheering and roars get their own reaction.
+- vixie listens to the sound of the computer, reads the game controller, the driving keys and the aim button, and looks at the screen. It reads nothing from the game's memory and puts nothing into the game. It works without internet.
+- **Games in the browser** work too, on Poki, CrazyGames and other game sites. The title of the tab says which kind of game it is.
+- It stays light: the glass looks at the screen at most 20 times a second beside a game, the robot is drawn 30 times a second, and every click goes to the game. On a slow computer the glass becomes clear and costs nothing.
+- A game that is installed has to run as a **borderless window**. In exclusive full screen Windows shows nothing else on top.
 - The hotkeys are **Ctrl + Alt** + Space, Esc or Backspace in games, so that Alt and Space don't start a recording while you play.
-- **Settings → Play along in games** switches it off.
+- When you lose a life it falls over, and after a long fight or a close call it wipes its forehead. For this vixie looks at a tiny picture of the screen about once a second. It finds red messages like "WASTED" and "YOU DIED". Games that show it differently are not recognised yet.
+- **Settings → Partner** says when it comes: **Music**, **Game mode**, **Free time**. Leave only Game mode on, and it comes only for games.
 
 Every movement has a small sound. **Settings → Sounds** turns them all off. They are never heard over your music or in a game, and not while another program uses the microphone, so your meetings stay quiet.
 
@@ -76,7 +80,7 @@ Every movement has a small sound. **Settings → Sounds** turns them all off. Th
 |---|---|
 | Alt + Space | Start and stop listening, in every app, also while you type |
 | Alt + Esc | Show or hide the island |
-| Alt + Backspace | Music partner on or off. Dragging it onto the cross works too |
+| Alt + Backspace | Partner on or off. Dragging it onto the cross works too |
 | Esc, Esc | Show the island |
 | Space | Start and stop listening, while the island or panel is open |
 | Tab | Next language |

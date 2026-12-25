@@ -30,7 +30,7 @@ from PyQt6.QtWidgets import QApplication, QWidget, QMenu, QToolTip
 from vixie_ui import (
     AppleSpring, Around, INSTRUMENTS, FrameClock, GlassDeck, GlassView, LiquidWindow, PixelButton, PixelCombo, PixelToggle, RecordButton,
     RED, Robot, Stage, UI_SIZES, VoiceBands, apply_capture_rule, draw_dot_wave, draw_icon, draw_robot, ease, load_pixel_font, smooth, snapshot, pixel_font,
-    set_hide_from_capture, set_ui_size, ui, ui_painter, ui_rect, ui_scale, draw_dot_road,
+    capture_cost, capture_gently, set_hide_from_capture, set_ui_size, ui, ui_painter, ui_rect, ui_scale, draw_dot_road, draw_dot_scope,
 )
 
 
@@ -708,6 +708,7 @@ class LiquidGlassIsland(QWidget):
         self._game_at = self._top_at = 0.0
         self._game_left = 0.0   # since when it is no longer in front
         self._scene = self._quiet_scene = None
+        self._clear_glass = False  # the live glass turned out too slow beside a game
         self._flat_look = None
         self._told = set()      # games whose exclusive full screen was already explained
         self.hands = vixie_games.Hands()
@@ -759,7 +760,7 @@ class LiquidGlassIsland(QWidget):
         self._lock_act = QAction("", self)
         self._lock_act.triggered.connect(lambda: self.set_locked(not self.settings.get("music_locked", False)))
         self.menu.addAction(self._lock_act)
-        self._home_act = QAction("Move music island back to top center", self)
+        self._home_act = QAction("Move partner back to top center", self)
         self._home_act.triggered.connect(self.move_home)
         self.menu.addAction(self._home_act)
         self.menu.aboutToShow.connect(lambda: self._home_act.setVisible(bool(self.settings.get("island_pos"))))
@@ -937,9 +938,9 @@ class LiquidGlassIsland(QWidget):
         self.hwnd = user32.GetAncestor(int(self.winId()), GA_ROOT) or int(self.winId())
         ex = _get_ex(self.hwnd, GWL_EXSTYLE)
         ex |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST
-        # In a game every click belongs to the game, and the live glass would cost it pictures per second
-        _set_ex(self.hwnd, GWL_EXSTYLE, ex | WS_EX_TRANSPARENT if self.game is not None else ex & ~WS_EX_TRANSPARENT)
-        if self.game is not None:
+        # In a game every click belongs to the game
+        _set_ex(self.hwnd, GWL_EXSTYLE, ex | WS_EX_TRANSPARENT if self._in_game() else ex & ~WS_EX_TRANSPARENT)
+        if self._in_game() and self._clear_glass:
             self.glass_view.stop()
         else:
             self.glass_view.start()
@@ -953,8 +954,8 @@ class LiquidGlassIsland(QWidget):
             self._settings_win.sync_music()
 
     def _name_menu_acts(self):
-        self._lock_act.setText("Unlock music island" if self.settings.get("music_locked", False) else "Lock music island")
-        self._music_act.setText("Turn music partner off" if self.settings.get("music_partner", True) else "Turn music partner on")
+        self._lock_act.setText("Unlock its place" if self.settings.get("music_locked", False) else "Lock its place")
+        self._music_act.setText("Turn partner off" if self.settings.get("music_partner", True) else "Turn partner on")
         hidden = self.settings.get("hide_from_capture", False)
         self._capture_act.setText("Show in screenshots" if hidden else "Hide in screenshots")
 
@@ -1076,7 +1077,7 @@ class LiquidGlassIsland(QWidget):
 
     def _key_wish(self, event):
         """Called on the keyboard thread. Everything visible happens on the UI thread."""
-        if event == "cover_alt" and self.game is not None:
+        if event == "cover_alt" and self._in_game():
             return  # vixie never sends keys into a game
         if event == "cover_alt":
             send_keys((VK_NOTHING, True), (VK_NOTHING, False))
@@ -1099,18 +1100,18 @@ class LiquidGlassIsland(QWidget):
         user32.SetTimer(None, 0, 5000, None)
         msg = ctypes.wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-            if msg.message == WM_TIMER and self.game is None and time.monotonic() - self.keys.last > 1.0:
+            if msg.message == WM_TIMER and not self._in_game() and time.monotonic() - self.keys.last > 1.0:
                 self._set_hook()
             elif msg.message == WM_HOTKEY and msg.wParam < len(self._combos):
                 event, _vk = self._combos[msg.wParam]
                 if keys_down() & {0xA4, 0xA5}:
                     self._key_wish("cover_alt")
                 self._key_wish(event)
-                if self.game is None:
+                if not self._in_game():
                     self._set_hook()  # it should have been first
             elif msg.message == WM_NEW_KEYS:
                 self._register_combos()
-                if self.game is None:
+                if not self._in_game():
                     self._set_hook()
                 elif self._hook_id:  # every key press would wait for vixie: not while somebody plays
                     user32.UnhookWindowsHookEx(self._hook_id)
@@ -1133,7 +1134,7 @@ class LiquidGlassIsland(QWidget):
             user32.UnregisterHotKey(None, i)
         self._combos = self.keys.combos()
         mods = {"alt": 1, "ctrl_alt": 3}.get(self.keys.hold)  # Windows can't tell left from right
-        if self.game is not None:
+        if self._in_game():
             # In a game Alt and Space are often used together. Ctrl + Alt never is, so nothing starts by accident.
             self._combos = [(e, vk) for e, vk in (self._combos or Keys({**self.settings, "hold_key": "ctrl_alt"}, None).combos())]
             mods = 3
@@ -1172,14 +1173,22 @@ class LiquidGlassIsland(QWidget):
             return False
         if self.game is not None:
             return self.settings.get("games", True) and not self.game.exclusive
-        return self.ear.playing or (self.settings.get("music_stays", True) and not self.ear.busy_screen)
+        return self._songs() or (self.settings.get("music_stays", True) and not self.ear.busy_screen)
+
+    def _songs(self):
+        """Music plays, and the partner is wanted for it."""
+        return self.ear.playing and self.settings.get("with_music", True)
 
     def _partner_sound(self, name, n, loud):
         """Never over real music, and not while another program uses the microphone: it would be heard in the call."""
-        if self.state == "music" and self._alone and not vixie_sounds.in_a_call():
+        if self.state == "music" and self._alone and not self.ear.playing and not vixie_sounds.in_a_call():
             vixie_sounds.play(name, n, loud)
 
     # -- games
+    def _in_game(self):
+        """A real game that needs the computer. One in a browser tab does not count."""
+        return self.game is not None and not self.game.soft
+
     def _playing_along(self):
         return self.state == "music" and self.game is not None and self.stage.gaming
 
@@ -1200,7 +1209,10 @@ class LiquidGlassIsland(QWidget):
         self._game_left = 0.0
         if game != self.game:
             self._set_game(game)
-        if self.game is not None and self.isVisible() and now - self._top_at > 3.0:
+        if self._in_game() and self.isVisible() and not self._clear_glass and capture_cost() > 0.055:
+            self._clear_glass = True  # a slow computer: clear glass, which costs nothing
+            self._apply_win32_flags()
+        if self._in_game() and self.isVisible() and now - self._top_at > 3.0:
             self._top_at = now  # some games put themselves on top again and again
             user32.SetWindowPos(self.hwnd, ctypes.wintypes.HWND(-1), 0, 0, 0, 0, 0x0013)
 
@@ -1212,19 +1224,39 @@ class LiquidGlassIsland(QWidget):
         if game is None and before is not None and before.exclusive and wanted and before.name not in self._told:
             self._told.add(before.name)
             _show_vixie_toast("Choose borderless window in the game to see vixie there", 5200)
-        if (game is None) != (before is None):
+        hard = game is not None and not game.soft
+        was_hard = before is not None and not before.soft
+        capture_gently(hard)
+        if hard != was_hard:
             if self._hook_tid:
                 user32.PostThreadMessageW(self._hook_tid, WM_NEW_KEYS, 0, 0)
-            self._apply_win32_flags() if self.isVisible() else None
+            if self.isVisible():
+                self._apply_win32_flags()
+        if (game is None) != (before is None) or hard != was_hard:
             self._sync_targets()
             if self.isVisible():
                 self._pace(True)
 
-    def set_games(self, on):
-        self.settings["games"] = bool(on)
+    WHEN = ("with_music", "games", "music_stays")
+
+    def set_when(self, name, on):
+        """Music, games or free time. Switching the last one off switches the partner off, and switching one on
+        brings it back: there is no state in which it is on but never comes."""
+        self.settings[name] = bool(on)
         self._apply_settings()
-        game, self.game = self.game, None
-        self._set_game(game)
+        if name == "games":
+            game, self.game = self.game, None
+            self._set_game(game)
+        partner = self.settings.get("music_partner", True)
+        if on and not partner:
+            self.set_music_partner(True)
+        elif partner and not any(self.settings.get(n, True) for n in self.WHEN):
+            self.set_music_partner(False)
+        if self._settings_win is not None:
+            self._settings_win.sync_music()
+
+    def set_games(self, on):
+        self.set_when("games", on)
 
     def set_sounds(self, on):
         if on:
@@ -1236,11 +1268,12 @@ class LiquidGlassIsland(QWidget):
         self._apply_settings()
 
     def set_music_stays(self, on):
-        self.settings["music_stays"] = bool(on)
-        self._apply_settings()
+        self.set_when("music_stays", on)
 
     def set_music_partner(self, on, show_note=False):
         self.settings["music_partner"] = bool(on)
+        if on and not any(self.settings.get(n, True) for n in self.WHEN):
+            self.settings["with_music"] = True
         self.settings["island_pos"] = None  # switched on again, it starts at the usual place, like the other bubbles
         self._apply_settings()
         self.ear.enable(on)
@@ -1270,7 +1303,7 @@ class LiquidGlassIsland(QWidget):
             self._set_state("music")
         elif self.state == "music" and not self._music_ready():
             self._set_state("hidden")
-        self.ear.want_sound = self.state == "music"
+        self.ear.want_sound = self.state == "music" and (self.game is not None or self.settings.get("with_music", True))
         if self.state != "music":
             return
         if self.game is not None:
@@ -1280,14 +1313,15 @@ class LiquidGlassIsland(QWidget):
                 if scene is None or scene.kind != self.game.kind:
                     scene = self._quiet_scene = vixie_games.GameMind(48000, self.game.kind)
                     scene.quiet = 9.0
-            self.hands.read(dt, scene.act in ("wheel", "plane", "boat"))
+            self.hands.read(dt, scene.act in ("wheel", "plane", "heli", "boat"))
+            scene.play(self.hands, dt)
             self.stage.step(self.ear.heard, dt, None, scene, self.hands)
             self._scene = scene
             if self._alone:
                 self._alone = False
                 self._sync_targets()
             return
-        alone = not self.ear.playing
+        alone = not self._songs()
         if alone != self._alone:
             self._alone = alone
             self._sync_targets()  # only the character without music, the wave opens with it
@@ -1330,9 +1364,13 @@ class LiquidGlassIsland(QWidget):
             p.setClipRect(cap_r.adjusted(80, 0, -8, 0))
             p.setOpacity(before * open_)
             act = self.stage.act if self.game is not None else ""
-            if act in ("wheel", "plane"):
-                draw_dot_road(p, wave.adjusted(0, 0, 8, 0), self.stage.road, self.stage.steer, self.stage.speed, self.stage.steer if act == "plane" else None)
+            if act == "aim":
+                draw_dot_scope(p, wave.adjusted(0, 0, 8, 0), self.stage.steer, self.stage.swing)
+            elif act in ("wheel", "plane", "heli"):
+                draw_dot_road(p, wave.adjusted(0, 0, 8, 0), self.stage.road, self.stage.steer, self.stage.speed, self.stage.steer if act in ("plane", "heli") else None)
             else:
+                if self.stage.knocked_out:
+                    bars = [0.0] * len(bars)  # a flat line
                 draw_dot_wave(p, wave, bars, len(bars), 7, 5.0, 3.5, self.anim_t, "listen")
             p.restore()
         self.stage.draw(p, feet, 1.9 * ui_scale(), self.anim_t)
@@ -1440,7 +1478,7 @@ class LiquidGlassIsland(QWidget):
             self.y_sp.set(self.BASE_TOP_Y, response=0.40, damping_fraction=0.82)
             self.alpha_sp.set(1.0, response=0.22, damping_fraction=0.92)
         elif self.state == "music":
-            self._alone = not self.ear.playing and self.game is None
+            self._alone = not self._songs() and self.game is None
             self.merge_sp.set(1.0, response=0.46, damping_fraction=0.74)
             self.cap_w_sp.set(76.0 if self._alone else 234.0, response=0.50, damping_fraction=0.76)
             self.cap_h_sp.set(50.0, response=0.46, damping_fraction=0.76)
@@ -1670,7 +1708,7 @@ class LiquidGlassIsland(QWidget):
                     do_paste, reason = False, "auto-paste is off"
             except Exception as e:
                 do_paste, reason = False, f"could not look at the text field ({e})"
-            if do_paste and self.game is not None:
+            if do_paste and self._in_game():
                 do_paste, reason = False, "a game is in front"  # no keys into a game
             if do_paste and user32.GetForegroundWindow() != target_hwnd:
                 do_paste, reason = False, "another window is in front now"  # never into the wrong chat
@@ -1980,7 +2018,7 @@ class LiquidGlassIsland(QWidget):
 
     def _pace(self, lively):
         """Drawn in step with the screen while visible; a slow timer only watches for hotkeys when hidden."""
-        if lively and self.game is not None:  # 30 pictures a second are enough beside a game
+        if lively and self._in_game():  # 30 pictures a second are enough beside a game
             FrameClock.get().leave(self, self._tick, first=True)
             self.timer.start(33)
         elif lively:
@@ -2058,7 +2096,7 @@ class LiquidGlassIsland(QWidget):
             self.setCursor(Qt.CursorShape.PointingHandCursor if interactive_hov else Qt.CursorShape.ArrowCursor)
 
         active_hit = cap_r if m > 0.5 else mic_r.united(mode_r)
-        hovered_now = self.game is None and active_hit.adjusted(-6, -6, 6, 8).contains(cursor_pt) or dd_hov_any
+        hovered_now = not self._in_game() and active_hit.adjusted(-6, -6, 6, 8).contains(cursor_pt) or dd_hov_any
 
         if hovered_now != self.is_hovered:
             self.is_hovered = hovered_now
@@ -2142,12 +2180,14 @@ class LiquidGlassIsland(QWidget):
                    self.dd_hov_y_sp, self.dd_hov_a_sp, self.hold_sp, self.life_sp, *self._lag, *self._at)
         alone = self.state == "music" and self._alone
         if (self._swap < 1.0 or self.glass_view.stale or self._ripples or self._energy > 0.02 or self.is_hovered
-                or self.state in ("listening", "processing") or (self.state == "music" and not alone)
+                or self.state in ("listening", "processing") or (self.state == "music" and not alone and not self._in_game())
                 or any(s.moving for s in springs) or self._was_moving):
             self._was_moving = any(s.moving for s in springs) or self.is_hovered
             self._render_glass()
             self._picture = self.stage.picture(self.anim_t) if alone else None
             self.repaint()  # now, not after the panel has drawn
+        elif self.state == "music" and self._in_game():
+            self.repaint()  # beside a game the glass is only drawn anew when the picture behind it has changed
         elif alone and self.stage.picture(self.anim_t) != self._picture:
             self._picture = self.stage.picture(self.anim_t)
             self.repaint()  # the character moved, the glass did not
@@ -2357,7 +2397,7 @@ class LiquidGlassIsland(QWidget):
             timer_r, stop_r = self._listening_parts(cap_r)
             a *= smooth(self._swap, 0.2, 1.0)
             inners += [(timer_r, 99.0, 0.25, 1.0, a), (stop_r, 99.0, 0.25 + 0.75 * self.stop_hov_sp.value, 1.0, a)]
-        if self.game is not None:
+        if self._in_game() and self._clear_glass:
             look = (tuple((round(r.x(), 1), round(r.y(), 1), round(r.width(), 1), round(r.height(), 1)) for r, *_ in shapes), len(inners), ui_scale())
             if look != self._flat_look or self.glass_view.image is None:
                 self._flat_look = look
@@ -2696,6 +2736,8 @@ DEFAULT_VIXIE_SETTINGS = {
     "hide_from_capture": False,
     "check_updates": True,
     "music_partner": True,
+    # when the partner comes: with music, in games, and in its free time
+    "with_music": True,
     "music_stays": True,
     "sounds": True,
     "games": True,
@@ -3485,7 +3527,7 @@ class _VixieSettingsWindow(LiquidWindow):
         self.hold_hk_combo = self._hotkey_row(d, "Hold this key")
         self.listen_hk_combo = self._hotkey_row(d, "Start / stop listening")
         self.show_hk_combo = self._hotkey_row(d, "Show / hide bubble")
-        self.music_hk_combo = self._hotkey_row(d, "Music partner on / off")
+        self.music_hk_combo = self._hotkey_row(d, "Partner on / off")
         self.hk_note = _label("", 12, 175)
         self.hk_note.setWordWrap(True)
         self.hk_note.setFixedHeight(ui(34))
@@ -3552,26 +3594,25 @@ class _VixieSettingsWindow(LiquidWindow):
 
         deck, d = self._deck((18, 14, 14, 14), 10)
         head = _QHBoxLayout()
-        head.addWidget(_label("Music partner", 16), 1)
+        head.addWidget(_label("Partner", 16), 1)
         self.music_toggle = self.add_control(PixelToggle())
-        self.music_toggle.setAccessibleName("Music partner")
+        self.music_toggle.setAccessibleName("Partner")
         self.music_toggle.toggled.connect(self.island.set_music_partner)
         head.addWidget(self.music_toggle)
         d.addLayout(head)
-        row = _QHBoxLayout()
-        self.stay_toggle = self.add_control(PixelToggle())
-        self.stay_toggle.setAccessibleName("Stay when no music plays")
-        self.stay_toggle.toggled.connect(self.island.set_music_stays)
-        row.addWidget(_label("Stay when no music plays"), 1)
-        row.addWidget(self.stay_toggle)
-        d.addLayout(row)
-        row = _QHBoxLayout()
-        self.games_toggle = self.add_control(PixelToggle())
-        self.games_toggle.setAccessibleName("Play along in games")
-        self.games_toggle.toggled.connect(self.island.set_games)
-        row.addWidget(_label("Play along in games"), 1)
-        row.addWidget(self.games_toggle)
-        d.addLayout(row)
+        # When it comes. The same three words as on the website
+        self.when_toggles = {}
+        for name, title, what in (("with_music", "Music", "dances to your songs"), ("games", "Game mode", "plays along in games"),
+                                  ("music_stays", "Free time", "stays when nothing plays")):
+            row = _QHBoxLayout()
+            toggle = self.when_toggles[name] = self.add_control(PixelToggle())
+            toggle.setAccessibleName(f"{title}: {what}")
+            toggle.toggled.connect(lambda on, n=name: self.island.set_when(n, on))
+            row.addWidget(_label(title))
+            row.addSpacing(ui(8))
+            row.addWidget(_label(what, 12, 165), 1)
+            row.addWidget(toggle)
+            d.addLayout(row)
         row = _QHBoxLayout()
         self.lock_toggle = self.add_control(PixelToggle())
         self.lock_toggle.setAccessibleName("Lock the place of the music partner")
@@ -3861,14 +3902,14 @@ class _VixieSettingsWindow(LiquidWindow):
 
     def sync_from_island(self):
         s = self.island.settings
-        widgets = (self.size_combo, self.stay_toggle, self.games_toggle, self.sounds_toggle, self.mode_combo_main, self.bg_toggle,
+        widgets = (self.size_combo, *self.when_toggles.values(), self.sounds_toggle, self.mode_combo_main, self.bg_toggle,
                    self.auto_paste_toggle, self.on_top_toggle, self.hide_cap_toggle, self.lock_toggle, self.music_toggle, self.auto_upd_toggle)
         for w in widgets:
             w.blockSignals(True)
         self.size_combo.setCurrentIndex(max(0, self.size_combo.findData(s.get("ui_size", 100))))
-        self.games_toggle.setChecked(bool(s.get("games", True)))
+        for name, toggle in self.when_toggles.items():
+            toggle.setChecked(bool(s.get(name, True)))
         self.sounds_toggle.setChecked(bool(s.get("sounds", True)))
-        self.stay_toggle.setChecked(bool(s.get("music_stays", True)))
         self.music_toggle.setChecked(bool(s.get("music_partner", True)))
         self.lock_toggle.setChecked(bool(s.get("music_locked", False)))
         self.auto_upd_toggle.setChecked(bool(s.get("check_updates", True)))
@@ -3943,7 +3984,8 @@ class _VixieSettingsWindow(LiquidWindow):
         self.buddy.hop()
 
     def sync_music(self):
-        for toggle, name, usual in ((self.music_toggle, "music_partner", True), (self.lock_toggle, "music_locked", False)):
+        for toggle, name, usual in ((self.music_toggle, "music_partner", True), (self.lock_toggle, "music_locked", False),
+                                    *((t, n, True) for n, t in self.when_toggles.items())):
             toggle.blockSignals(True)
             toggle.setChecked(bool(self.island.settings.get(name, usual)))
             toggle.blockSignals(False)

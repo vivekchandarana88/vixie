@@ -21,9 +21,11 @@ What stays on your computer
   the last ones for about three minutes and sends them when the connection is back.
 - The music partner listens to the sound your computer plays, never to the microphone. The sound is
   examined in memory. It is not stored and not sent.
-- In games vixie looks at the name of the program in front, listens to the sound of the computer in the same way,
-  and reads the game controller, or the arrow keys and W A S D while the robot steers. Nothing is stored or
-  sent. It never reads the game itself.
+- In games vixie looks at the name of the program in front, and in a browser at the title of the open tab, listens to the sound of the computer in the same way,
+  and notices the game controller, the arrow keys, W A S D, Shift and the right mouse button, to see whether you
+  drive, walk or aim. About once a second it looks at a tiny picture of the game's window (96 x 54 dots) for the
+  message of a lost life. All of this stays in memory. Nothing is stored or sent, and it never reads the
+  game's files or memory.
 - To keep quiet in your calls, vixie looks in Windows whether another program is using the microphone right now.
   It does not learn what is said.
 - The glass effect uses a picture of the screen area behind vixie. It stays in memory.

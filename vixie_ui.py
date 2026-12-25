@@ -256,6 +256,29 @@ def draw_dot_road(p, rect, far, curve, speed, sky=None):
     p.restore()
 
 
+def draw_dot_scope(p, rect, dx, shake):
+    """What it sees through the scope: a ring and a cross that wander a little."""
+    p.save()
+    p.setPen(Qt.PenStyle.NoPen)
+    pitch, rows = 5.0, 7
+    cols = max(5, int(rect.width() // pitch)) | 1
+    cx, cy, mid = rect.center().x(), rect.center().y(), (cols - 1) / 2
+    ox, oy = 4.0 * dx, 0.5 * math.sin(dx * 7.0) - 1.2 * shake
+    for r in range(rows):
+        for c in range(cols):
+            x, y = c - mid - ox, r - (rows - 1) / 2 - oy
+            q = math.hypot(x, y)
+            lit = max(0.0, 1.0 - abs(q - 3.0) / 0.6)
+            if q > 0.7 and (abs(y) < 0.5 and 3.0 < abs(x) < 9.0 or abs(x) < 0.5):
+                lit = max(lit, 0.55)
+            if q < 0.6:
+                lit = 1.0
+            d = 3.5 * (0.62 + 0.38 * lit)
+            p.setBrush(QColor(255, 255, 255, int(30 + 220 * lit)))
+            p.drawEllipse(QPointF(cx + (c - mid) * pitch, cy + (r - (rows - 1) / 2) * pitch), d / 2, d / 2)
+    p.restore()
+
+
 # --------------------------------------------------------------------------- the vixie character
 # Pixel robot, 17 x 16 cells. W shell, S shaded shell, D seams, K visor. Eyes, lights and limbs are live.
 _BOT = (
@@ -281,6 +304,7 @@ _EYES = {
     "dizzy": ("#.#", ".#.", "#.#"),
     "angry": ("#..", "##.", "###"),
     "love": ("#.#", "###", ".#."),
+    "out": ("#..#", ".##.", ".##.", "#..#"),
 }
 # Small signs that float up beside it, from half cells
 _SIGNS = {
@@ -296,6 +320,8 @@ _SIGNS = {
     "goldbit": ("##", "##"),
     "redbit": ("##", "##"),
     "wood": ("##", "#."),
+    "drop": (".#.", "###", "###"),
+    "halo": (".#####.", "#.....#", ".#####."),
 }
 _INK = {"W": QColor(250, 250, 252), "S": QColor(200, 202, 208), "D": QColor(128, 131, 140), "K": QColor(13, 13, 16)}
 
@@ -405,7 +431,7 @@ def _paint_robot(p, feet, cell, t, mood="idle", level=0.0, look=(0.0, 0.0), lean
         slot = [QColor(48, 210, 98) if abs(i - 2) <= level * 3.4 - 0.4 else _INK["D"] for i in range(5)]
     elif mood == "happy":
         slot = [QColor(48, 200, 92)] * 5
-    if pose is None or pose.act not in (*INSTRUMENTS[:4], "pad", "wheel", "cover", "boat", "plane"):  # those stand in front of it
+    if pose is None or pose.act not in (*INSTRUMENTS[:4], "pad", "wheel", "cover", "boat", "plane", "heli"):  # those stand in front of it
         for i, c in enumerate(slot):
             block(4 + i, 5 + i, 9.3, 10.1, c)
 
@@ -445,6 +471,9 @@ def _paint_robot(p, feet, cell, t, mood="idle", level=0.0, look=(0.0, 0.0), lean
         cy += 0.9 * lids * (1.0 - (pose.yawn if pose is not None else 0.0))
         q = min(0.36, h / 3)
         for side in (-1, 1):
+            if pose is not None and pose.wink == side:
+                block(cx + side * 1.95 - 0.95, cx + side * 1.95 + 0.95, cy - 0.35, cy + 0.35, white)
+                continue
             ex = cx + side * 1.95
             block(ex - w / 2, ex + w / 2, cy - h / 2 + q, cy + h / 2 - q, white)
             block(ex - w / 2 + q, ex + w / 2 - q, cy - h / 2, cy + h / 2, white)
@@ -536,7 +565,7 @@ def _paint_act(block, pose, t):
             block(x + 1.3, x + 1.5, y - 0.4, y + 0.2, white)
             block(x - 0.9, x + 0.9, y - 1.4, y - 1.0, _WOOD)
     for sign, x, y, alpha in pose.signs:
-        ink, u = QColor({"heart": RED, "redbit": RED, "goldbit": _GOLD, "star": _GOLD, "spark": _GOLD, "wood": _WOOD, "smoke": dim}.get(sign, white)), 0.5
+        ink, u = QColor({"heart": RED, "redbit": RED, "goldbit": _GOLD, "star": _GOLD, "spark": _GOLD, "wood": _WOOD, "smoke": dim, "drop": _BLUE, "halo": _GOLD}.get(sign, white)), 0.5
         ink.setAlphaF(max(0.0, min(1.0, alpha)))
         for row, dots in enumerate(_SIGNS[sign]):
             for col, c in enumerate(dots):
@@ -550,7 +579,7 @@ def _paint_act(block, pose, t):
         _paint_in_hand(block, limb, pose, t, down)
     if pose.lamp:  # police: the light on its head turns
         on = int(t * 7.0) % 2
-        top = -2.4 if pose.act in ("wheel", "cover", "plane") else -1.7
+        top = -2.4 if pose.act in ("wheel", "cover", "plane", "heli") else -1.7
         block(4.0, 6.5, top, top + 1.8, RED if on else QColor(90, 24, 20))
         block(6.5, 9.0, top, top + 1.8, QColor(22, 42, 100) if on else _BLUE)
 
@@ -567,6 +596,16 @@ def _paint_game(block, limb, pose, t, d):
         block(3.7 + x, 5.1 + x, 9.2 + d + y, 10.4 + d + y, shade)
         for i, (bx, by, c) in enumerate(((8.4, 9.0, QColor(48, 210, 98)), (9.4, 9.7, RED), (7.5, 9.7, _BLUE), (8.4, 10.3, _GOLD))):
             block(bx, bx + 0.8, by + d, by + 0.8 + d, white if pose.thumb > 0.4 and i == pose.key % 4 else c)
+    elif act == "heli":  # it sits in the glass cabin of a small helicopter
+        y, body, dark = d + 0.3 * math.sin(t * 2.6), QColor(74, 92, 120), QColor(48, 60, 82)
+        block(-1.6, 14.6, 9.6 + y, 12.0 + y, body)
+        block(-0.8, 13.8, 12.0 + y, 12.7 + y, dark)
+        block(-2.4, -1.2, 6.4 + y, 11.2 + y, body)
+        block(14.2, 15.4, 6.4 + y, 11.2 + y, body)
+        block(5.4, 7.6, 10.2 + y, 11.4 + y, QColor(255, 236, 170))
+        for x in (-0.4, 12.4):
+            block(x, x + 0.9, 12.6 + y, 14.0 + y, dim)
+        block(-3.4, 16.4, 13.8 + y, 14.5 + y, dim)
     elif act == "cover":
         block(-2.4, 15.4, 9.0 + d, 13.0, _WOOD)
         block(-2.4, 15.4, 9.0 + d, 9.7 + d, QColor(236, 180, 116))
@@ -649,6 +688,25 @@ def _paint_in_hand(block, limb, pose, t, d):
         _helmet(block, white, RED)
     elif act == "cover":
         _helmet(block, _DESK, _DARK)
+    elif act == "heli":
+        y = 0.3 * math.sin(t * 2.6)
+        w = 3.0 + 8.6 * abs(math.cos(t * 21.0))
+        block(6.0, 7.0, -4.2 + y, -0.6, dim)
+        block(6.5 - w, 6.5 + w, -4.9 + y, -4.1 + y, shade)
+        block(5.4, 7.6, -4.9 + y, -4.0 + y, _DARK)
+    elif act == "aim":  # a long rifle with a scope, one eye closed
+        k = -2.4 * pose.swing
+        up = -0.5 * pose.swing
+        block(7.4 + k, 12.4 + k, 7.0 + up, 8.5 + up, _WOOD)
+        block(11.0 + k, 16.0 + k, 6.7 + up, 8.0 + up, dim)
+        block(15.6 + k, 21.4 + k, 6.8 + up, 7.7 + up, _SLEEVE)
+        block(21.0 + k, 22.4 + k, 6.4 + up, 8.1 + up, white)
+        block(10.0 + k, 15.6 + k, 4.7 + up, 5.9 + up, _DESK)
+        block(9.4 + k, 10.4 + k, 4.4 + up, 6.2 + up, dim)
+        block(15.2 + k, 16.2 + k, 4.4 + up, 6.2 + up, _BLUE)
+        block(12.2 + k, 12.9 + k, 5.8 + up, 6.9 + up, _DARK)
+        for hx, hy in ((lx, ly), (rx, ry)):
+            block(hx - 1.0, hx + 1.0, hy - 0.9, hy + 0.9, white)
     elif act == "plane":
         _helmet(block, QColor(150, 98, 48), QColor(120, 76, 34))
         block(-4.6 - 0.6 * math.sin(t * 9), 0.6, 7.6 + 0.3 * math.sin(t * 11), 9.0 + 0.3 * math.sin(t * 11), RED)
@@ -923,6 +981,8 @@ class Stage:
         self._pokes = []
         # in games, see _game
         self.gaming = self.lamp = False
+        self.yawn_now = 0.0
+        self.wink = 0                      # -1 or 1: this eye is closed
         self.steer = self.swing = self.thumb = self.glow = self.pull = self.gallop = 0.0
         self.key = 0
         self.road = self.speed = 0.0       # how far it has driven, and how fast it is now
@@ -986,6 +1046,10 @@ class Stage:
         self._poked = True
 
     # -- playing along in a game -------------------------------------------------
+    @property
+    def knocked_out(self):
+        return self.gaming and self._event == "down" and self._event_t < 4.6
+
     def _game(self, g, hands, dt):
         """g: a vixie_games.GameMind. It says what is played; every movement here answers a sound or the player's hands."""
         if not self.gaming:
@@ -993,8 +1057,9 @@ class Stage:
             self._set_mood("")
             self._hits, self._events, self._pressed = g.hits, g.events, hands.pressed
             self._hit_t = self._event_t = 9.0
-        if self._next is None and self.act != g.act:
-            self.start(g.act)
+        want = "rest" if (g.event == "down" and g.events and self._event_t < 5.5) or (self._event == "phew" and self._event_t < 4.2) else g.act
+        if self._next is None and self.act != want:
+            self.start(want)
         t, act = self._age, self.act
         self.level = ease(self.level, g.level, dt, 0.06)
         self._hit_t += dt
@@ -1007,7 +1072,10 @@ class Stage:
                 self.squash.impulse(6.0 * g.hit)
         if g.events != self._events:
             self._events, self._event, self._event_t = g.events, g.event, 0.0
-            if g.event in ("boom", "roar"):
+            if g.event == "down":
+                self.squash.impulse(18.0)
+                self.lift.impulse(16.0)
+            elif g.event in ("boom", "roar"):
                 self.lift.impulse(38.0)
                 self.squash.impulse(-9.0)
             elif g.event == "crash":
@@ -1018,6 +1086,7 @@ class Stage:
         self.thumb = ease(self.thumb, 0.0, dt, 0.12)
         still = g.quiet > 3.0 or (g.level < 0.10 and self._hit_t > 4.0)  # a menu, a pause
         steer = hands.steer
+        self.wink = 0
         gaze, eyes, lids, lean, sag, signs = [0.0, 0.05], "", 0.0, 0.35 * steer, 0.0, []
         left, right = [-1.6, 9.8], [14.6, 9.8]
 
@@ -1101,6 +1170,20 @@ class Stage:
             lean, gaze = 2.2 * self.steer, [0.8 * self.steer, -0.1]
             self.speed = ease(self.speed, max(g.level, hands.gas), dt, 0.5)
             self.road += dt * 4.0
+        elif act == "heli":
+            self.steer = ease(self.steer, steer if abs(steer) > 0.03 else 0.5 * math.sin(t * 0.5), dt, 0.3)
+            left, right = [3.6, 9.4], [9.4, 9.4]
+            lean, gaze = 1.8 * self.steer, [0.8 * self.steer, 0.35 * math.sin(t * 0.8)]
+            self.road += dt * 3.0
+        elif act == "aim":
+            q = self._hit_t
+            self.swing = smooth(q, 0.0, 0.05) * (1.0 - smooth(q, 0.10, 0.45))
+            self.wink = -1
+            left, right = [14.2 - 2.4 * self.swing, 8.2], [10.6 - 2.4 * self.swing, 8.4]
+            gaze, lean = [0.75, 0.05], 0.7 - 1.6 * self.swing + 0.12 * math.sin(t * 1.6)
+            self.steer = ease(self.steer, 0.6 * math.sin(t * 0.55) + 0.4 * steer, dt, 0.3)
+            if q < 0.22:
+                signs = self._burst("spark", q, 0.22, 23.5, 7.0, 3)
         elif act == "ball":
             q = t / 0.66 % 1.0
             if still:
@@ -1134,6 +1217,24 @@ class Stage:
                 left, right = [-2.8, 4.6], [15.8, 4.6]
         elif e == "roar" and q < 1.0:
             eyes = "held"
+        elif e == "down" and q < 5.5:  # knocked out: it falls over, stars turn, then it shakes itself awake
+            fall = smooth(q, 0.0, 0.35) * (1.0 - smooth(q, 4.6, 5.1))
+            eyes = "out" if q < 4.4 else "held"
+            sag, lean = 1.45 * fall, 2.6 * fall * (1.0 - 0.10 * math.sin(q * 3.0))
+            left, right = [-3.0 - 0.8 * fall, 11.6], [15.6 + 0.8 * fall, 11.8]
+            signs = [("halo", 5.0, -5.2 - 1.6 * q + 0.3 * math.sin(q * 5.0), max(0.0, 1.0 - q / 3.2))] if q > 0.5 else []
+            signs += [("star", 6.0 + 6.0 * math.cos(q * 3.4 + i * 2.09), -1.6 + 1.0 * math.sin(q * 3.4 + i * 2.09), 0.9 * fall) for i in range(3)]
+            self.lamp = False
+        elif e == "phew" and q < 4.2:  # that was close: wipes its forehead, breathes out, smiles
+            wipe = smooth(q, 0.1, 0.5) * (1.0 - smooth(q, 2.1, 2.5))
+            left = [-1.8, 9.6]
+            right = [14.6 - 9.4 * wipe + 2.6 * math.sin(q * 5.0) * wipe, 9.6 - 9.2 * wipe]
+            sag, lean = 0.9 * smooth(q, 2.3, 2.9) * (1.0 - smooth(q, 3.6, 4.2)) - 0.4 * wipe, 0.5
+            eyes = "" if q < 2.3 else "happy"
+            lids = 0.5 * wipe
+            self.yawn_now = 0.45 * smooth(q, 2.3, 2.6) * (1.0 - smooth(q, 3.0, 3.4))
+            signs = [("drop", 13.6 + 5.0 * ((q * 1.1 + i * 0.5) % 1.0), 0.0 + 9.0 * ((q * 1.1 + i * 0.5) % 1.0) ** 2, 1.0 - (q * 1.1 + i * 0.5) % 1.0) for i in range(2)] if q < 2.3 else [
+                ("smoke", 8.0 + 6.0 * (q - 2.3), 6.6 - 1.5 * (q - 2.3), max(0.0, 1.0 - (q - 2.3) / 1.1))]
         elif e == "skid" and q < 0.8:
             lean += 1.4 * (1 if self.steer >= 0 else -1)
             signs = self._burst("smoke", q, 0.8, -5.0 if self.steer >= 0 else 16.5, 11.6, 5)
@@ -1148,7 +1249,7 @@ class Stage:
         self.eyes, self.signs = eyes, signs
         self._look_to(gaze, dt, 0.09)
         self.lids = ease(self.lids, lids, dt, 0.12)
-        self.yawn, self.thing, self.mouth = 0.0, None, 0.0
+        self.yawn, self.thing, self.mouth = (self.yawn_now if e == "phew" and q < 4.2 else 0.0), None, 0.0
         self.lean.set(max(-3.2, min(3.2, lean)))
         self.squash.set(max(-0.8, min(1.5, sag)))
         self._goal = [left, right]
@@ -1181,6 +1282,7 @@ class Stage:
             return
         if self.gaming:  # back from the game
             self.gaming = self.lamp = False
+            self.wink = 0
             self.signs, self.ball, self.lids = [], None, 0.0
             self.start("rest")
             self._still = 3.0
@@ -2010,11 +2112,14 @@ class _CaptureHub:
     ever asked for one area that covers every window, and each window cuts its own part out.
     """
     FAST, SLOW = 0.028, 0.07
+    GAME = 0.050    # beside a game: 20 pictures a second
 
     def __init__(self):
         self.clients = []
         self.mag = None
         self._area = {}  # look_through -> last captured area
+        self.gentle = False  # a game is running
+        self.cost = 0.0      # seconds one picture takes, on average
         self._skip, self._listed, self._changed = None, 0.0, 0.0
         self._event = threading.Event()
         self._thread = None
@@ -2048,7 +2153,11 @@ class _CaptureHub:
                 for through in (True, False):
                     group = [(b, b.region()) for b in self.clients if b.look_through == through]
                     changed |= self._serve([g for g in group if g[1]], through)
+                spent = time.perf_counter() - t0
+                self.cost = spent if not self.cost else self.cost + (spent - self.cost) * 0.05
                 every = self.FAST if changed or woken else min(self.SLOW, every * 1.3)
+                if self.gentle:
+                    every = max(every, self.GAME)
                 if self.mag is not None:
                     self.mag.pump()
             except Exception as e:
@@ -2115,6 +2224,15 @@ class _CaptureHub:
 
 
 _hub = _CaptureHub()
+
+
+def capture_gently(on):
+    """Beside a game the glass looks at the screen less often."""
+    _hub.gentle, _hub.cost = bool(on), 0.0
+
+
+def capture_cost():
+    return _hub.cost
 
 
 # --------------------------------------------------------------------------- GPU glass
@@ -2521,9 +2639,41 @@ class GlassView:
         self.image.setDevicePixelRatio(real)
 
     def plain(self, shapes, inners=()):
-        """Glass without the desktop behind it, for games."""
+        """Clear glass that costs nothing: the game itself shines through. For games on slow computers."""
         real = self.win.devicePixelRatioF()
-        img = self._flat((self.win.width() / _scale, self.win.height() / _scale), real * _scale, list(shapes), list(inners))
+        img = QImage(round(self.win.width() * real), round(self.win.height() * real), QImage.Format.Format_ARGB32_Premultiplied)
+        img.setDevicePixelRatio(real * _scale)
+        img.fill(0)
+        p = QPainter(img)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for r, rad, *_ in shapes:
+            rad = min(rad, r.height() / 2, r.width() / 2)
+            for i in range(6):  # a soft shadow
+                g = 6.0 - i
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(0, 0, 0, 7))
+                p.drawRoundedRect(r.adjusted(-g, -g + 2, g, g + 2), rad + g, rad + g)
+            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+            p.setBrush(QColor(12, 12, 16, 128))
+            p.drawRoundedRect(r, rad, rad)
+            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+            light = QLinearGradient(r.topLeft(), r.bottomLeft())
+            for at, a in ((0.0, 64), (0.28, 14), (0.7, 0), (1.0, 34)):
+                light.setColorAt(at, QColor(255, 255, 255, a))
+            p.setBrush(light)
+            p.drawRoundedRect(r, rad, rad)
+            edge = QLinearGradient(r.topLeft(), r.bottomRight())
+            for at, a in ((0.0, 245), (0.45, 70), (0.6, 60), (1.0, 150)):
+                edge.setColorAt(at, QColor(255, 255, 255, a))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(edge, 1.1))
+            p.drawRoundedRect(r.adjusted(.6, .6, -.6, -.6), rad, rad)
+        for r, rad, hov, _k, a in inners:
+            rad = min(rad, r.height() / 2, r.width() / 2)
+            p.setPen(QPen(QColor(255, 255, 255, int(90 * a)), 1))
+            p.setBrush(QColor(255, 255, 255, int((18 + 40 * hov) * a)))
+            p.drawRoundedRect(r.adjusted(.5, .5, -.5, -.5), rad, rad)
+        p.end()
         img.setDevicePixelRatio(real)
         return img
 

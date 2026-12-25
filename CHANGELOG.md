@@ -1,5 +1,15 @@
 # What is new
 
+## 1.8.1
+
+- **It knows when you really drive.** Traffic sounds like your own car, so on foot in GTA the partner sat in a car. Now your hands decide too: the gas held down, or W with short taps on A and D.
+- **New: sniper, helicopter, knocked out and relieved.** It aims with you while you hold the aim button, and flies its own helicopter. It falls over when the game shows "WASTED" or "YOU DIED", and wipes its forehead after a long fight or a close call.
+- Heavy steps no longer count as arrows, so it keeps its sword in games like Elden Ring.
+- **Settings → Partner** says when it comes: **Music**, **Game mode** and **Free time**, each with its own switch. Leave only Game mode on, and it comes only for games.
+- Small programs that carry the name of a game, such as trainers, are no longer taken for the game.
+- **Real glass in games too.** The bubble was a plain dark pill there. Now it bends the game behind it, a little calmer than on the desktop. On a slow computer vixie changes to clear glass that costs nothing.
+- **Games in the browser.** On Poki, CrazyGames and other game sites the partner plays along too. The title of the tab tells it which kind of game it is. Clicks and hotkeys stay as they are there.
+
 ## 1.8.0
 
 - **The partner plays along in games.** It used to leave when a game filled the screen. Now it stays, hears what happens and joins in: it sits in a small car and steers with you, swings a sword, draws a bow, casts magic, boxes, takes cover, rides, flies, sails, plays football or swings a pickaxe.

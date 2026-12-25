@@ -49,13 +49,37 @@ NOT_GAMES = ("chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "explor
              "battle.net", "riotclient", "galaxyclient", "ubisoftconnect", "upc", "playnite", "rockstarlauncher", "launcher", "socialclubhelper", "discord", "obs64", "obs32", "teams", "ms-teams", "zoom", "powerpnt", "winword", "excel", "acrobat",
              "photoshop", "illustrator", "afterfx", "adobe", "figma", "blender", "resolve", "code", "claude", "cursor", "devenv", "unityhub", "unity", "unrealeditor", "godot", "wallpaper", "nvidia", "shadowplay", "applicationframehost",
              "searchhost", "shellexperiencehost", "startmenuexperiencehost", "lockapp", "mstsc", "anydesk", "teamviewer", "vmware", "virtualbox", "pythonw", "python", "vixie", "whatsapp", "telegram", "overlord", "crashhandler", "setup", "installer")
+BROWSERS = ("chrome", "msedge", "firefox", "brave", "opera", "opera_gx", "launcher_opera", "vivaldi", "arc", "zen", "chromium", "yandex", "whale", "maxthon", "waterfox", "librewolf", "duckduckgo", "samsunginternet")
+# Small programs around a game that carry its name
+HELPERS = ("launcher", "crash", "setup", "unlock", "trainer", "modengine", "modmanager", "modloader", "patcher", "updater", "savemanager", "saveeditor", "config", "uninstall", "cheat")
+# Game sites, as they sign the title of their pages
+SITES = re.compile(r"(?i)(\bpoki\b|\bcrazy ?games\b|\by8\b|\bminiclip\b|\bkongregate\b|\barmor ?games\b|\bnewgrounds\b|\bitch\.io\b|\bnow\.gg\b|\bcool ?math ?games\b|\bfriv\b|\bsilver ?games\b|"
+                   r"\bgamepix\b|\bkizi\b|\baddicting ?games\b|\blagged\b|\bplayhop\b|\b1001 ?(free )?games\b|\bagame\b|\bunblocked games\b|\bgame ?jolt\b|\bpogo\b|\bplays\.org\b|\bgeforce now\b|\bxbox cloud gaming\b|"
+                   r"\bamazon luna\b|\bboosteroid\b|\bkrunker|\bslither\.io|\bagar\.io|\bshell shockers\b|\b1v1\.lol|\bsmash karts\b|\bpaper\.io|\bdiep\.io|\bsurviv|\bzombs|\bvenge\.io|\bev\.io\b|"
+                   r"\bplay (it |now |this game )?(online )?(for free|free)( online)?\b|\bplay online\b|\bfree online games?\b)")
+# Pages about games are no games
+PAGES = re.compile(r"(?i)(youtube|google (search|suche)|- (google|bing|search|suche)\b|\bbing\b|twitch|reddit|github|gmail|wikipedia|facebook|instagram|pinterest|whatsapp|discord|steam community|(?<!no )download\b|\breview|\bnews\b|walkthrough|gameplay)")
+# What a title says about the kind of game. Whole words only
+WORDS = (
+    ("racing", "car cars drift drifting drifter race races racing racer rally moto motor motorbike motorcycle bike biker parking park truck trucks driving driver drive kart karts karting highway traffic stunt stunts taxi bus formula speed turbo nitro hill climb wheels vehicle"),
+    ("sport", "football soccer basketball cricket penalty kick goal goals tennis golf volleyball hockey baseball bowling pool billiards striker league cup heads"),
+    ("shooter", "shoot shooter shooting gun guns sniper strike war army warfare soldier zombie zombies fps commando bullet bullets shockers krunker tank tanks battle royale combat hitman"),
+    ("archer", "archer archers archery arrow arrows bow bowmasters"),
+    ("sword", "sword swords ninja knight knights samurai blade katana viking gladiator slash slice slicer"),
+    ("fight", "boxing boxer fight fighter fighting fighters wrestling wrestle punch karate kungfu ragdoll slap brawl"),
+    ("build", "craft crafting mine miner mining block blocks build builder building farm farming digger dig"),
+    ("flight", "plane planes flight airplane aircraft helicopter pilot flying fly drone"),
+    ("boat", "boat boats ship ships pirate pirates sailing sea fishing"),
+    ("magic", "wizard wizards magic witch witches spell dragon"),
+)
+_WORDS = tuple((kind, frozenset(words.split())) for kind, words in WORDS)
 FOLDERS = ("\\steamapps\\common\\", "\\epic games\\", "\\xboxgames\\", "\\riot games\\", "\\rockstar games\\", "\\ubisoft game launcher\\games\\", "\\ea games\\", "\\gog galaxy\\games\\", "\\gog games\\", "\\games\\", "\\battle.net games\\")
 CLASSES = ("UnrealWindow", "UnityWndClass", "grcWindow", "sgaWindow", "Valve001", "SDL_app", "CryENGINE", "Respawn001", "GLFW30", "LWJGL")
 
 _user, _kernel = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
 _user.GetForegroundWindow.restype = wt.HWND
 _user.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
-_user.GetClassNameW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
+_user.GetClassNameW.argtypes = _user.GetWindowTextW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
 _user.GetAsyncKeyState.argtypes, _user.GetAsyncKeyState.restype = [ctypes.c_int], ctypes.c_short
 _kernel.OpenProcess.argtypes, _kernel.OpenProcess.restype = [wt.DWORD, wt.BOOL, wt.DWORD], wt.HANDLE
 _kernel.QueryFullProcessImageNameW.argtypes = [wt.HANDLE, wt.DWORD, wt.LPWSTR, ctypes.POINTER(wt.DWORD)]
@@ -76,6 +100,18 @@ def kind_of(name):
     return None
 
 
+def browser_game(title):
+    """The kind of game in the open tab, from its title; None when it is no game."""
+    title = re.sub(r"\s[-\u2013\u2014]\s[^-\u2013\u2014|]*(chrome|edge|firefox|brave|opera|vivaldi)[^|]*$", "", title or "", flags=re.I)
+    if not title or PAGES.search(title) or not SITES.search(title):
+        return None
+    words = re.findall(r"[a-z]+", title.lower())
+    for kind, some in _WORDS:
+        if any(w in some for w in words):
+            return kind
+    return "any"
+
+
 def is_tool(name):
     base = os.path.splitext(name.lower())[0]
     return any(base == t or (len(t) > 4 and t in base) for t in NOT_GAMES)
@@ -86,9 +122,9 @@ def judge(path, window_class, covers, exclusive, windows_knows):
     name = os.path.basename(path or "").lower()
     if name:
         kind = kind_of(name)
-        if kind and not ("launcher" in name or "crash" in name or "setup" in name):
+        if kind and not any(w in name for w in HELPERS):
             return kind
-        if is_tool(name):
+        if is_tool(name) or kind:
             return None
         low = path.lower().replace("/", "\\")
         if covers and (windows_knows or any(f in low for f in FOLDERS)):
@@ -99,13 +135,14 @@ def judge(path, window_class, covers, exclusive, windows_knows):
 
 
 class Game:
-    __slots__ = ("name", "kind", "exclusive")
+    """soft: a game in a browser tab. It leaves the computer free, and the hotkeys and clicks stay as they are."""
+    __slots__ = ("name", "kind", "exclusive", "soft")
 
-    def __init__(self, name, kind, exclusive=False):
-        self.name, self.kind, self.exclusive = name, kind, exclusive
+    def __init__(self, name, kind, exclusive=False, soft=False):
+        self.name, self.kind, self.exclusive, self.soft = name, kind, exclusive, soft
 
     def __eq__(self, other):
-        return isinstance(other, Game) and (self.name, self.kind, self.exclusive) == (other.name, other.kind, other.exclusive)
+        return isinstance(other, Game) and (self.name, self.kind, self.exclusive, self.soft) == (other.name, other.kind, other.exclusive, other.soft)
 
     def __hash__(self):
         return hash((self.name, self.kind))
@@ -163,6 +200,11 @@ def front_game(covers_screen, exclusive):
         return None
     path, cls = _path_of(hwnd), ctypes.create_unicode_buffer(64)
     _user.GetClassNameW(hwnd, cls, 64)
+    if os.path.splitext(os.path.basename(path).lower())[0] in BROWSERS:
+        title = ctypes.create_unicode_buffer(300)
+        _user.GetWindowTextW(hwnd, title, 300)
+        kind = browser_game(title.value)
+        return Game("browser", kind, False, True) if kind else None
     alone = exclusive()
     kind = judge(path, cls.value, covers_screen(hwnd), alone, path.lower() in _windows_list())
     return Game(os.path.basename(path).lower() or cls.value, kind, alone) if kind else None
@@ -170,20 +212,21 @@ def front_game(covers_screen, exclusive):
 
 # --------------------------------------------------------------------------- what is happening
 # How likely each act is in each kind of game, and what it does when nothing special is heard
-ACTS = ("pad", "wheel", "sword", "bow", "wand", "gloves", "cover", "horse", "plane", "ball", "pick", "boat")
+ACTS = ("pad", "wheel", "sword", "bow", "wand", "gloves", "cover", "aim", "horse", "plane", "heli", "ball", "pick", "boat")
 LIKELY = {
     "racing": ("wheel", {"wheel": 3.0}),
-    "open": ("pad", {"wheel": 1.5, "cover": 1.2, "plane": 0.9, "boat": 0.8, "gloves": 0.4}),
+    "open": ("pad", {"wheel": 1.5, "cover": 1.2, "plane": 1.2, "heli": 1.5, "boat": 0.8, "gloves": 0.4}),
     "western": ("pad", {"horse": 2.0, "cover": 1.4, "gloves": 0.4, "boat": 0.5}),
-    "shooter": ("cover", {"cover": 2.5, "wheel": 0.7}),
+    "shooter": ("cover", {"cover": 2.5, "wheel": 0.9, "heli": 0.9, "plane": 0.7}),
     "sword": ("sword", {"sword": 2.5, "bow": 1.6, "horse": 1.6, "wand": 0.7}),
     "magic": ("wand", {"wand": 2.0, "sword": 1.2, "bow": 1.0, "horse": 0.8, "plane": 0.0}),
     "fight": ("gloves", {"gloves": 2.5, "sword": 0.5}),
     "sport": ("ball", {"ball": 3.0}),
     "build": ("pick", {"pick": 2.0, "sword": 0.6, "bow": 0.7, "boat": 0.6, "wheel": 0.5}),
-    "flight": ("plane", {"plane": 3.0, "cover": 0.4}),
+    "flight": ("plane", {"plane": 3.0, "heli": 3.0, "cover": 0.4}),
     "boat": ("boat", {"boat": 2.5, "cover": 0.8, "sword": 0.6}),
-    "any": ("pad", {a: 1.0 for a in ACTS[1:]}),
+    "archer": ("bow", {"bow": 2.5, "sword": 0.6}),
+    "any": ("pad", {a: 1.0 for a in ACTS[1:] if a != "aim"}),
 }
 # Which sounds speak for which act, and how much
 SPEAKS = {
@@ -195,11 +238,20 @@ SPEAKS = {
     "gloves": {"punch": 1.0},
     "horse": {"horse": 1.2},
     "plane": {"air": 1.0},
+    "heli": {"heli": 1.0},
     "ball": {"crowd": 1.0, "referee": 0.8},
     "pick": {"tools": 1.2},
     "boat": {"water": 0.9},
+    "aim": {},
 }
-STAYS = {"wheel": 7.5, "cover": 7.0, "horse": 4.0, "plane": 6.0, "ball": 8.0}  # seconds an act outlasts its sound; else 5
+# Heavy steps and blows sound a little like arrows, hooves and fire too: a faint hint does not count
+FAINT = {"bow": 0.50, "horse": 0.42, "wand": 0.36, "pick": 0.30}
+STAYS = {"wheel": 7.5, "cover": 7.0, "horse": 4.0, "plane": 6.0, "heli": 5.0, "ball": 8.0}  # seconds an act outlasts its sound; else 5
+# Things one sits in. Traffic, a passing helicopter or a river sound just the same from outside (measured in GTA), so in
+# games where one also walks the player's hands have to say that they drive
+SEATS = ("wheel", "plane", "heli", "boat")
+ON_FOOT = ("open", "western", "shooter", "sword", "magic", "build", "any")
+AIMS = {"open": "aim", "western": "aim", "shooter": "aim", "archer": "bow"}  # what holding the left trigger aims
 ENOUGH = 0.16   # evidence an act needs
 HOLD = 2.5      # seconds an act lasts at least
 # Events: sound, how clear it must be, seconds until the same can happen again
@@ -232,6 +284,86 @@ class GameMind:
         self.siren = 0.0
         self.engine = 0.0
         self._waits = {}
+        self.pad = False                  # is it played with a controller?
+        self.driving = 0.0                # seconds for which the player still counts as driving
+        self.aiming = False
+        self._gas_t = self._walk_t = self._aim_t = self._run_t = 0.0
+        self._turns, self._turned = 0.0, False
+        self._aim_left = 0.0
+        self.danger = 0.0                 # how much is going on: shots, bangs, crashes
+        self._fight_t = self._calm_t = 0.0
+        self._hurt = False
+        self._safe_t = 99.0               # seconds since it was knocked out
+        self._phew_wait = 0.0
+
+    def play(self, hands, dt):
+        """What the player's hands say, with every picture."""
+        if hands.pad and (hands.raw_gas > 0.2 or hands.raw_brake > 0.2 or abs(hands.steer) > 0.2 or abs(hands.forward) > 0.3):
+            self.pad = True
+        elif hands.typing:
+            self.pad = False
+        if self.pad:
+            # The gas is held for long, a gun is fired in bursts, and who walks pushes the stick forward
+            shooting = self.proof["cover"] > 0.30
+            self._gas_t = self._gas_t + dt if hands.raw_gas > 0.35 and not shooting else 0.0
+            self._walk_t = self._walk_t + dt if abs(hands.forward) > 0.6 and hands.raw_gas < 0.15 and hands.raw_brake < 0.15 else max(0.0, self._walk_t - dt)
+        else:
+            # Who drives with the keys holds W and taps A and D. Who walks turns with the mouse, and sprints with shift
+            turning = hands.keys_forward and hands.keys_turn
+            self._turns = max(0.0, self._turns - dt / 6.0) + (1.0 if turning and not self._turned else 0.0)
+            self._turned = turning
+            self._gas_t = self._gas_t + dt if hands.keys_forward and not hands.sprint else 0.0
+            self._run_t = self._run_t + dt if hands.keys_forward and hands.sprint else 0.0
+            self._walk_t = 9.0 if self._run_t > 0.7 else max(0.0, self._walk_t - dt)
+            if self._turns < 1.2 and not self.driving:
+                self._gas_t = min(self._gas_t, 2.4)
+        self.driving = max(0.0, self.driving - dt)
+        if self._gas_t > (0.6 if self.driving else 2.6):
+            self.driving = 14.0
+        if self._walk_t > 2.0:
+            self.driving = 0.0
+        if self.kind in AIMS:
+            what = AIMS[self.kind]
+            seated = self.act in SEATS or self.driving > 0.0 and self.proof["wheel"] > 0.10
+            self._aim_t = self._aim_t + dt if hands.aim and not seated and (what == "aim" or self.pad) else 0.0
+            self._aim_left = (1.4 if what == "aim" else 4.0) if self._aim_t > (0.28 if what == "aim" else 0.8) else max(0.0, self._aim_left - dt)
+            self.aiming = self._aim_left > 0.0
+            if self.aiming and self.act != what:
+                self.act, self.age = what, 0.0
+            elif self.act == "aim" and not self.aiming:
+                self.act, self.age = ("cover" if self.proof["cover"] > ENOUGH or self.kind == "shooter" else LIKELY[self.kind][0]), 0.0
+
+    def see(self, down, hurt):
+        """What the screen says: the big red message of a lost life, and red edges when it is close to that."""
+        if down:
+            if self._safe_t > 9.0:
+                self._tell("down")
+            self._safe_t, self._hurt, self._fight_t, self.danger = 0.0, False, 0.0, 0.0
+            self.driving = self._gas_t = self._aim_left = 0.0
+            self.proof = {a: 0.0 for a in self.proof}
+        elif hurt:
+            self._hurt = True
+            self._calm_t = 0.0
+
+    def _tell(self, name):
+        self.event, self.events = name, self.events + 1
+
+    def _relief(self, found, dt):
+        """After a long fight, or after nearly losing, and then a few quiet seconds alive."""
+        self._safe_t += dt
+        self._phew_wait = max(0.0, self._phew_wait - dt)
+        loud = max(found.get("shot", 0.0), found.get("boom", 0.0), found.get("crash", 0.0), 0.7 * found.get("roar", 0.0))
+        self.danger += (loud - self.danger) * (1.0 - math.exp(-dt / (1.2 if loud > self.danger else 5.0)))
+        if self.danger > 0.30:
+            self._fight_t += dt
+        self._calm_t = self._calm_t + dt if loud < 0.12 else 0.0
+        if self._calm_t > 3.5 and (self._hurt or self._fight_t > 14.0):
+            if self._safe_t > 15.0 and self._phew_wait <= 0.0 and not self.aiming:
+                self._phew_wait = 60.0
+                self._tell("phew")
+            self._hurt, self._fight_t = False, 0.0
+        elif self._calm_t > 12.0:
+            self._fight_t = 0.0
 
     def feed(self, x):
         """About 25 times a second. Cheap on purpose: one small transform each time."""
@@ -265,18 +397,32 @@ class GameMind:
             found = {}  # a loading screen: the recogniser turns up the volume and would imagine things
         usual, likely = LIKELY[self.kind]
         for act in self.proof:
-            now = max(found.get(s, 0.0) * w for s, w in SPEAKS[act].items())
-            tau = 0.45 if now > self.proof[act] else STAYS.get(act, 5.0)
+            now = max((found.get(s, 0.0) * w for s, w in SPEAKS[act].items() if found.get(s, 0.0) >= FAINT.get(act, 0.0) or act == usual), default=0.0)
+            if act == "wheel":
+                now *= 1.0 - found.get("air", 0.0)  # an aircraft counts as a vehicle too
+            elif act == "plane":
+                now = max(0.0, now - found.get("heli", 0.0))
+            slow = act in SEATS and self.kind in ON_FOOT and not self.driving
+            tau = (2.2 if slow else 0.45) if now > self.proof[act] else (3.0 if slow else STAYS.get(act, 5.0))
             self.proof[act] += (now - self.proof[act]) * (1.0 - math.exp(-dt / tau))
         self.engine += (max(found.get("engine", 0.0), found.get("skid", 0.0)) - self.engine) * (1.0 - math.exp(-dt / 0.8))
         self.siren += (found.get("siren", 0.0) - self.siren) * (1.0 - math.exp(-dt / 0.8))
         weight = {a: self.proof[a] * likely.get(a, 0.0) for a in self.proof}
+        if self.kind in ON_FOOT:
+            for a in SEATS:
+                if not self.driving and (self.pad or self.proof[a] < (0.50 if a == "wheel" else 0.80)):
+                    weight[a] = 0.0
+            if self.act == "wheel" and self.proof["heli"] < 0.85:
+                weight["heli"] = 0.0  # the police is above the car
+        self._relief(found, dt)
         best = max(weight, key=weight.get)
         now, clear = weight.get(self.act, 0.0), weight[best] > ENOUGH
-        if self.age > HOLD:
+        if self.aiming:
+            pass  # the hands decide
+        elif self.age > HOLD:
             if clear and best != self.act and (self.act == usual or weight[best] > 1.25 * now):
                 self.act, self.age = best, 0.0
-            elif not clear and self.act != usual and now < 0.6 * ENOUGH:
+            elif not clear and self.act != usual and now < 0.6 * ENOUGH and not (self.act in SEATS and self.driving):
                 self.act, self.age = usual, 0.0
         # Events. A quiet game with one clear sound counts as much as a loud one
         for name in list(self._waits):
@@ -288,12 +434,13 @@ class GameMind:
                 continue
             if name == "cheer" and self.kind not in ("sport", "fight", "racing", "any"):
                 continue
-            if name in ("skid", "crash") and self.act not in ("wheel", "plane", "boat"):
+            if name in ("skid", "crash") and self.act not in SEATS:
                 continue
             if name == "siren" and self.kind not in ("open", "racing", "shooter", "any"):
                 continue
             self._waits[name] = pause
-            self.event, self.events = name, self.events + 1
+            if self._safe_t > 5.5:  # knocked out
+                self._tell(name)
             break
 
 
@@ -304,11 +451,13 @@ class _Pad(ctypes.Structure):
 
 
 class Hands:
-    """steer -1..1, gas 0..1, brake 0..1 from the controller, or from the arrow keys and WASD while steering."""
+    """steer -1..1, gas 0..1, brake 0..1, aim from the controller, or from the arrow keys and WASD while steering."""
     def __init__(self):
         self.steer = self.gas = self.brake = 0.0
         self.pressed = 0       # how many buttons were pressed so far
-        self.pad = False
+        self.pad = self.aim = self.typing = False
+        self.raw_gas = self.raw_brake = self.forward = 0.0
+        self.keys_forward = self.keys_turn = self.sprint = False
         self._look = 0.0
         self._slot = None
         self._buttons = 0
@@ -341,17 +490,122 @@ class Hands:
         p = self._controller()
         self.pad = p is not None
         steer = gas = brake = 0.0
+        self.forward = 0.0
         if p is not None:
+            self.forward = p.ly / 32767.0
             raw = p.lx / 32767.0
             steer = 0.0 if abs(raw) < 0.18 else (raw - math.copysign(0.18, raw)) / 0.82
             gas, brake = p.rt / 255.0, p.lt / 255.0
             self.pressed += bin(p.buttons & ~self._buttons).count("1")
             self._buttons = p.buttons
+        down = lambda *keys: any(_user.GetAsyncKeyState(k) & 0x8000 for k in keys)
+        self.raw_gas, self.raw_brake = gas, brake
+        self.keys_forward, self.keys_turn, self.sprint = down(0x57, 0x26), down(0x41, 0x44, 0x25, 0x27), down(0x10)
+        self.typing = self.keys_forward or self.keys_turn or down(0x53)
+        self.aim = brake > 0.5 or down(0x02)  # left trigger, right mouse button
         if steering and abs(steer) < 0.05 and gas < 0.05:
-            down = lambda *keys: any(_user.GetAsyncKeyState(k) & 0x8000 for k in keys)
             steer = steer or float(down(0x44, 0x27)) - float(down(0x41, 0x25))
             gas, brake = max(gas, float(down(0x57, 0x26))), max(brake, float(down(0x53, 0x28)))
         k = 1.0 - math.exp(-dt / 0.09)
         self.steer += (max(-1.0, min(1.0, steer)) - self.steer) * k
         self.gas += (gas - self.gas) * k
         self.brake += (brake - self.brake) * k
+
+
+# --------------------------------------------------------------------------- the end of a life
+class Eye:
+    """Looks at a tiny copy of the screen about once a second, in memory only: is there the big red message most games
+    show when a life is lost ("WASTED", "YOU DIED"), or red edges because it is close to that?"""
+    W, H = 96, 54
+
+    def __init__(self):
+        self._down = self._n = 0
+        self._usual = None
+
+    def grab(self, whole=False):
+        """The middle of the game's window, or the whole of it, as a tiny picture. None when that is not possible."""
+        rect = wt.RECT()
+        hwnd = _user.GetForegroundWindow()
+        if not hwnd or not _user.GetWindowRect(wt.HWND(hwnd), ctypes.byref(rect)):
+            return None
+        x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
+        if w < 600 or h < 400:
+            return None
+        gdi = ctypes.windll.gdi32
+        for f in (gdi.CreateCompatibleDC, gdi.CreateDIBSection, gdi.SelectObject):
+            f.restype = ctypes.c_void_p
+        _user.GetDC.restype = ctypes.c_void_p
+        screen = ctypes.c_void_p(_user.GetDC(None))
+        mem = ctypes.c_void_p(gdi.CreateCompatibleDC(screen))
+        head = (ctypes.c_int * 10)(40, self.W, -self.H, 1 | 32 << 16)
+        bits = ctypes.c_void_p()
+        bmp = ctypes.c_void_p(gdi.CreateDIBSection(mem, head, 0, ctypes.byref(bits), None, 0))
+        try:
+            if not bmp.value or not bits.value:
+                return None
+            old = ctypes.c_void_p(gdi.SelectObject(mem, bmp))
+            px, py, pw, ph = (x, y, w, h) if whole else (x + w // 4, y + int(h * 0.36), w // 2, int(h * 0.28))
+            gdi.SetStretchBltMode(mem, 3 if whole else 4)  # 4 mixes all pixels, so thin letters are not lost
+            ok = gdi.StretchBlt(mem, 0, 0, self.W, self.H, screen, px, py, pw, ph, 0x00CC0020)
+            gdi.GdiFlush()
+            raw = (ctypes.c_ubyte * (self.W * self.H * 4)).from_address(bits.value)
+            found = np.frombuffer(raw, np.uint8).reshape(self.H, self.W, 4)[:, :, 2::-1].astype(np.float32) if ok else None
+            gdi.SelectObject(mem, old)
+            return found
+        finally:
+            if bmp.value:
+                gdi.DeleteObject(bmp)
+            gdi.DeleteDC(mem)
+            _user.ReleaseDC(None, screen)
+
+    @staticmethod
+    def message(a):
+        """a: the middle of the screen. Red letters in the centre of a dark or colourless stripe?"""
+        r, m = a[..., 0], np.maximum(a[..., 1], a[..., 2])
+        h, w = r.shape
+        grey = a.mean(axis=2)
+        # The thin kind: a black stripe over the whole width, with small red letters that slowly appear
+        rows = grey.mean(axis=1)
+        stripe = grey[h // 2 - 5:h // 2 + 6]
+        around = min(rows[:8].mean(), rows[-8:].mean())
+        striped = around > 22.0 and stripe.mean() < 0.62 * around and float(np.percentile(stripe, 90)) < 0.9 * around
+        red = (r > 1.3 * m + 5) & (r > 28) if striped else (r > 62) & (r > 1.75 * m + 8)
+        part = float(red.mean())
+        if not (0.005 if striped else 0.012) < part < 0.30:
+            return False
+        ys, xs = np.nonzero(red)
+        left, right = np.percentile(xs, (3, 97)) / w
+        top, bottom = np.percentile(ys, (3, 97)) / h
+        if abs((left + right) / 2 - 0.5) > 0.09 or not 0.14 < right - left < 0.95 or bottom - top > 0.62 or right - left < 0.9 * (bottom - top):
+            return False
+        columns = red[:, int(left * w):int(right * w) + 1].any(axis=0).mean()
+        band = slice(int(top * h), int(bottom * h) + 1)
+        rest = a[band][~red[band]]
+        if len(rest) < 40 or columns < (0.4 if striped else 0.55):
+            return False
+        colour = float((rest.max(axis=1) - rest.min(axis=1)).mean())
+        return colour < 26.0 and float(rest.mean()) < 120.0
+
+    def edges(self, a):
+        """a: the whole screen. Do its left and right edges turn red, compared with how this game usually looks?"""
+        n = self.W // 12
+        side = np.concatenate((a[8:-8, :n], a[8:-8, -n:]), axis=1)
+        mid = a[14:-14, self.W // 3:-self.W // 3]
+        red = lambda q: float((q[..., 0] - 0.5 * (q[..., 1] + q[..., 2])).mean())
+        now = red(side) - red(mid)
+        if self._usual is None:
+            self._usual = now
+        hurt = now > 34.0 and now > self._usual + 26.0
+        self._usual += (now - self._usual) * (0.01 if hurt else 0.08)
+        return hurt
+
+    def look(self):
+        """(lost a life, close to it). Every third look is for the edges."""
+        self._n = (self._n + 1) % 3
+        found = self.grab(self._n == 0)
+        if found is None:
+            return False, False
+        if self._n == 0:
+            return False, self.edges(found)
+        self._down = self._down + 1 if self.message(found) else 0
+        return self._down >= 2, False

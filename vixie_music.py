@@ -16,7 +16,7 @@ import vixie_sounds
 import numpy as np
 
 from vixie_ears import GAME_GROUPS, USUAL, SoundTagger
-from vixie_games import GameMind
+from vixie_games import Eye, GameMind
 
 _ole = ctypes.WinDLL("ole32")
 _shell = ctypes.WinDLL("shell32")
@@ -521,6 +521,7 @@ class MusicEar:
             self._ears.start()
 
     LOOK = 0.25       # seconds between looks of the recogniser
+    GAME_SEE = 0.75   # seconds between tiny looks at the screen in a game: is a life lost?
     GAME_LOOK = 0.40  # in a game: it needs the computer more than vixie does
 
     def _recognise(self):
@@ -530,11 +531,22 @@ class MusicEar:
         except Exception as e:
             print(f"[Music] Sound recogniser unavailable ({e}); dancing without instruments")
             return
-        last = time.monotonic()
+        last = seen = time.monotonic()
+        eye = None
         while self._on:
             time.sleep(self.LOOK if self.scene is None else self.GAME_LOOK)
             mind, now = self._mind, time.monotonic()
             dt, last = now - last, now
+            game = self.game
+            if isinstance(mind, GameMind) and game is not None and not game.soft and now - seen > self.GAME_SEE:
+                seen = now
+                try:
+                    eye = eye or Eye()
+                    mind.see(*eye.look())
+                except Exception as e:
+                    print(f"[Game] Skipped a look at the screen ({e})")
+            elif game is None:
+                eye = None
             if mind is not None and mind.quiet < 0.3 and mind.t > 1.0:
                 try:
                     if isinstance(mind, GameMind):
