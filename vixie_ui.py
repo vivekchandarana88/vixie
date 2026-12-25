@@ -20,7 +20,7 @@ import numpy as np
 import vixie_sounds
 from vixie_games import ACTS
 
-GAME_ACTS = (*ACTS, "movie", "video", "podcast")  # with everything one can watch
+GAME_ACTS = (*ACTS, "gun", "movie", "video", "podcast")  # with everything one can watch
 from PyQt6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (
     QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QLinearGradient, QOffscreenSurface, QPixmap, QRegion,
@@ -676,7 +676,7 @@ def _paint_act(block, pose, t):
         _paint_in_hand(block, limb, pose, t, down)
     if pose.lamp:  # police: the light on its head turns
         on = int(t * 7.0) % 2
-        top = -2.4 if pose.act in ("wheel", "cover", "plane", "heli") else -1.7
+        top = -2.4 if pose.act in ("wheel", "cover", "gun", "plane", "heli") else -1.7
         block(4.0, 6.5, top, top + 1.8, RED if on else QColor(90, 24, 20))
         block(6.5, 9.0, top, top + 1.8, QColor(22, 42, 100) if on else _BLUE)
 
@@ -836,6 +836,20 @@ def _paint_in_hand(block, limb, pose, t, d):
         block(12.2 + k, 12.9 + k, 5.8 + up, 6.9 + up, _DARK)
         for hx, hy in ((lx, ly), (rx, ry)):
             block(hx - 1.0, hx + 1.0, hy - 0.9, hy + 0.9, white)
+    elif act == "gun":  # a short rifle at the hip, with a flash while it fires
+        _helmet(block, _DESK, _DARK)
+        k = -1.3 * pose.swing
+        block(5.6 + k, 8.6 + k, 9.0, 10.8, _DARK)
+        block(8.2 + k, 15.4 + k, 8.4, 10.2, dim)
+        block(8.2 + k, 15.4 + k, 8.4, 8.9, shade)
+        block(11.2 + k, 12.8 + k, 10.2, 12.4, _DARK)
+        block(15.2 + k, 19.4 + k, 8.8, 9.7, _SLEEVE)
+        if pose.swing > 0.35:
+            f = 1.6 + 1.8 * pose.swing
+            block(19.4 + k, 19.4 + k + f, 8.6, 9.9, _GOLD)
+            block(19.4 + k, 19.4 + k + 0.6 * f, 7.9, 10.6, QColor(255, 236, 170))
+        for hx, hy in ((lx, ly), (rx, ry)):
+            block(hx - 1.0, hx + 1.0, hy - 0.8, hy + 0.9, white)
     elif act == "plane":
         _helmet(block, QColor(150, 98, 48), QColor(120, 76, 34))
         block(-4.6 - 0.6 * math.sin(t * 9), 0.6, 7.6 + 0.3 * math.sin(t * 11), 9.0 + 0.3 * math.sin(t * 11), RED)
@@ -1198,7 +1212,10 @@ class Stage:
             self._hits, self._events, self._pressed = g.hits, g.events, hands.pressed
             self._hit_t = self._event_t = 9.0
         want = "rest" if (g.event == "down" and g.events and self._event_t < 5.5) or (self._event == "phew" and self._event_t < 4.2) else g.act
-        if self._next is None and self.act != want:
+        if self.act != want and want in ("gun", "aim") and self.act in ("gun", "aim", "cover", "pad", "rest"):
+            self._begin(want)  # the hands of the player do not wait, so neither does it
+            self.pop.snap(1.0)
+        elif self._next is None and self.act != want:
             self.start(want)
         t, act = self._age, self.act
         self.level = ease(self.level, g.level, dt, 0.06)
@@ -1295,7 +1312,7 @@ class Stage:
             drive = hands.gas if hands.gas > 0.05 else min(1.0, 1.6 * g.engine) * (0.35 + 0.65 * g.level)
             self.speed = ease(self.speed, 0.0 if still else max(0.0, drive - 0.8 * hands.brake), dt, 0.5)
             free = steer if abs(steer) > 0.03 else 0.35 * self.speed * math.sin(t * 0.7) * math.sin(t * 0.31 + 1.0)
-            self.steer = ease(self.steer, free, dt, 0.10)
+            self.steer = ease(self.steer, free, dt, 0.06)
             self.road += dt * (0.6 + 9.0 * self.speed) * (self.speed > 0.02)
             a = 1.3 * self.steer
             left = [6.5 - 3.5 * math.cos(a + 0.5), 9.4 - 2.8 * math.sin(a + 0.5)]
@@ -1307,7 +1324,7 @@ class Stage:
             if act == "pick" and not still and self._hit_t > 0.7 and g.proof["pick"] > 0.1:
                 self._hit_t = 0.0  # digging goes on steadily
             q = self._hit_t
-            self.swing = smooth(q, 0.0, 0.10) * (1.0 - smooth(q, 0.20, 0.48))
+            self.swing = smooth(q, -0.05, 0.06) * (1.0 - smooth(q, 0.16, 0.44))  # half way in the first picture
             if act == "sword":
                 left, right = [-0.8, 9.2 - 1.4 * self.swing], [14.2 + 1.2 * self.swing, 8.2 - 0.6 * self.swing]
                 lean = 1.4 * self.swing - (0.0 if still else 0.35 * math.sin(t * 1.7))
@@ -1371,13 +1388,21 @@ class Stage:
             self.road += dt * 3.0
         elif act == "aim":
             q = self._hit_t
-            self.swing = smooth(q, 0.0, 0.05) * (1.0 - smooth(q, 0.10, 0.45))
+            self.swing = 1.0 - smooth(q, 0.04, 0.35)  # the kick comes at once
             self.wink = -1
             left, right = [14.2 - 2.4 * self.swing, 8.2], [10.6 - 2.4 * self.swing, 8.4]
             gaze, lean = [0.75, 0.05], 0.7 - 1.6 * self.swing + 0.12 * math.sin(t * 1.6)
             self.steer = ease(self.steer, 0.6 * math.sin(t * 0.55) + 0.4 * steer, dt, 0.3)
             if q < 0.22:
                 signs = self._burst("spark", q, 0.22, 23.5, 7.0, 3)
+        elif act == "gun":  # fires from the hip: a kick and a flash for every shot
+            q = self._hit_t
+            self.swing = 1.0 - smooth(q, 0.02, 0.14)
+            left, right = [13.6 - 1.3 * self.swing, 9.2], [8.6 - 1.3 * self.swing, 9.8]
+            gaze, lean = [0.85, 0.1], 0.9 - 1.1 * self.swing
+            eyes = "angry" if q < 0.5 else ""
+            if q < 0.10:
+                signs = self._burst("spark", q, 0.10, 21.5, 8.0, 4)
         elif act == "ball":
             q = t / 0.66 % 1.0
             if still:
@@ -2324,6 +2349,7 @@ class _CaptureHub:
     """
     FAST, SLOW = 0.028, 0.07
     GAME = 0.050    # beside a game: 20 pictures a second
+    SHARE = 5       # and never busy for more than a fifth of the time: a slow computer gets fewer pictures, not other glass
 
     def __init__(self):
         self.clients = []
@@ -2331,6 +2357,7 @@ class _CaptureHub:
         self._area = {}  # look_through -> last captured area
         self.gentle = False  # a game is running
         self.cost = 0.0      # seconds one picture takes, on average
+        self.spent = 0.0     # the last one alone, without the preparations for a new window or area
         self._skip, self._listed, self._changed = None, 0.0, 0.0
         self._event = threading.Event()
         self._thread = None
@@ -2360,15 +2387,14 @@ class _CaptureHub:
                 continue
             t0 = time.perf_counter()
             try:
-                changed = False
+                changed, self.spent = False, 0.0
                 for through in (True, False):
                     group = [(b, b.region()) for b in self.clients if b.look_through == through]
                     changed |= self._serve([g for g in group if g[1]], through)
-                spent = time.perf_counter() - t0
-                self.cost = spent if not self.cost else self.cost + (spent - self.cost) * 0.05
+                self.cost = self.spent if not self.cost else self.cost + (self.spent - self.cost) * 0.1
                 every = self.FAST if changed or woken else min(self.SLOW, every * 1.3)
                 if self.gentle:
-                    every = max(every, self.GAME)
+                    every = max(every, self.GAME, min(0.30, self.cost * self.SHARE))
                 if self.mag is not None:
                     self.mag.pump()
             except Exception as e:
@@ -2408,9 +2434,12 @@ class _CaptureHub:
                 self.mag.forget_list()
                 self.mag.grab(area, skip)
                 now = time.monotonic()
+            t = time.perf_counter()
             px = self.mag.grab(area, skip)
         else:
+            t = time.perf_counter()
             px = _grab(area)
+        self.spent += time.perf_counter() - t
         self._area[through] = area
         if px is None:
             return False
@@ -2848,45 +2877,6 @@ class GlassView:
         self.image = gpu.render(id(self), size, dpr, (r[0] - cx, r[1] - cy), (cw, ch), list(shapes), list(inners),
                                 list(ripples), cursor, bevel, t, flow, level, slosh)
         self.image.setDevicePixelRatio(real)
-
-    def plain(self, shapes, inners=()):
-        """Clear glass that costs nothing: the game itself shines through. For games on slow computers."""
-        real = self.win.devicePixelRatioF()
-        img = QImage(round(self.win.width() * real), round(self.win.height() * real), QImage.Format.Format_ARGB32_Premultiplied)
-        img.setDevicePixelRatio(real * _scale)
-        img.fill(0)
-        p = QPainter(img)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        for r, rad, *_ in shapes:
-            rad = min(rad, r.height() / 2, r.width() / 2)
-            for i in range(6):  # a soft shadow
-                g = 6.0 - i
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(0, 0, 0, 7))
-                p.drawRoundedRect(r.adjusted(-g, -g + 2, g, g + 2), rad + g, rad + g)
-            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
-            p.setBrush(QColor(12, 12, 16, 128))
-            p.drawRoundedRect(r, rad, rad)
-            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
-            light = QLinearGradient(r.topLeft(), r.bottomLeft())
-            for at, a in ((0.0, 64), (0.28, 14), (0.7, 0), (1.0, 34)):
-                light.setColorAt(at, QColor(255, 255, 255, a))
-            p.setBrush(light)
-            p.drawRoundedRect(r, rad, rad)
-            edge = QLinearGradient(r.topLeft(), r.bottomRight())
-            for at, a in ((0.0, 245), (0.45, 70), (0.6, 60), (1.0, 150)):
-                edge.setColorAt(at, QColor(255, 255, 255, a))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(edge, 1.1))
-            p.drawRoundedRect(r.adjusted(.6, .6, -.6, -.6), rad, rad)
-        for r, rad, hov, _k, a in inners:
-            rad = min(rad, r.height() / 2, r.width() / 2)
-            p.setPen(QPen(QColor(255, 255, 255, int(90 * a)), 1))
-            p.setBrush(QColor(255, 255, 255, int((18 + 40 * hov) * a)))
-            p.drawRoundedRect(r.adjusted(.5, .5, -.5, -.5), rad, rad)
-        p.end()
-        img.setDevicePixelRatio(real)
-        return img
 
     @staticmethod
     def _flat(size, dpr, shapes, inners):

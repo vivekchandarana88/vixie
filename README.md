@@ -69,6 +69,7 @@ You drive, it drives.
 | When | vixie |
 |---|---|
 | You drive | Steers with your controller or keys |
+| You shoot | Shoots, the moment you press |
 | You aim | Closes one eye |
 | You fly | Has its own helicopter |
 | A fight | Sword, bow, fists, or cover |

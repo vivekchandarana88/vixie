@@ -27,8 +27,8 @@ What stays on your computer
 - To join in with music, videos and games, vixie listens to the sound your computer plays, never to the microphone. The sound is
   examined in memory. It is not stored and not sent.
 - In games vixie looks at the name of the program in front, and in a browser at the title of the open tab, listens to the sound of the computer in the same way,
-  and notices the game controller, the arrow keys, W A S D, Shift and the right mouse button, to see whether you
-  drive, walk or aim. About once a second it looks at a small picture of the game's window (224 x 224 dots) to
+  and notices the game controller, the arrow keys, W A S D, Shift, Esc and both mouse buttons, to see whether you
+  drive, walk, aim or attack. About once a second it looks at a small picture of the game's window (224 x 224 dots) to
   see what is going on: driving, walking, aiming, a menu, the message of a lost life. In a browser it does this
   only while the open tab is a game. All of this stays in memory. Nothing is stored or sent, and it never reads the
   game's files or memory.

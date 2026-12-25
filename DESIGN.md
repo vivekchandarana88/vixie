@@ -1,6 +1,6 @@
 ---
 name: vixie design system
-version: 1.4.1
+version: 1.4.2
 made_for: vixie, its website, and anything that should look like it
 color:
   ink: "#FFFFFF"            # text and icons, always with one of the alphas below
@@ -227,7 +227,7 @@ vixie joins in with **Music, Videos, Games** and in your **Free time**. The same
 |---|---|
 | Music | Plays the instrument that leads, or dances. Nothing else |
 | Videos | 3D glasses and popcorn. It feels what the scene feels. A microphone for podcasts |
-| Games | Does what the player does: drives, aims, flies, falls over |
+| Games | Does what the player does, the moment a button is pressed: drives, shoots, aims, flies, falls over |
 | Free time | Its moods, see below |
 
 - The same gestures in every moment: drag moves it, the X switches it off, a click plays with it, a right-click shows the switches.

@@ -26,7 +26,7 @@ import vixie_update
 from vixie_keys import DEFAULTS as KEY_DEFAULTS, HOLD_OPTIONS, LISTEN_OPTIONS, MUSIC_OPTIONS, SHOW_OPTIONS, Keys, hint as key_hint, label as key_label, options as key_options
 from vixie_update import APP_VERSION, IN_STORE, ISSUES
 
-from PyQt6.QtCore import QEasingCurve, Qt, QTimer, QRectF, QPoint, QPointF, QUrl, QVariantAnimation
+from PyQt6.QtCore import QEasingCurve, Qt, QTimer, QRectF, QPoint, QPointF, QUrl, QVariantAnimation, pyqtSignal
 from PyQt6.QtGui import (
     QDesktopServices, QPixmap,    QPainter, QColor, QPen, QFontMetricsF, QCursor, QAction,
 )
@@ -35,7 +35,7 @@ from PyQt6.QtWidgets import QApplication, QWidget, QMenu, QToolTip
 from vixie_ui import (
     AppleSpring, Around, INSTRUMENTS, FrameClock, GlassDeck, GlassRenderer, GlassView, LiquidWindow, PixelButton, PixelCombo, PixelToggle, RecordButton,
     RED, Robot, Stage, UI_SIZES, VoiceBands, apply_capture_rule, draw_dot_wave, draw_icon, draw_robot, ease, load_pixel_font, smooth, snapshot, pixel_font,
-    capture_cost, capture_gently, set_hide_from_capture, set_ui_size, ui, ui_painter, ui_rect, ui_scale, draw_dot_road, draw_dot_scope, draw_dot_film, draw_dot_play,
+    capture_gently, set_hide_from_capture, set_ui_size, ui, ui_painter, ui_rect, ui_scale, draw_dot_road, draw_dot_scope, draw_dot_film, draw_dot_play,
 )
 
 
@@ -607,6 +607,8 @@ def should_auto_paste(target_hwnd, island_hwnd):
 
 # Floating liquid glass bubble
 class LiquidGlassIsland(QWidget):
+    _button_moved = pyqtSignal()  # the player pressed or let go of something in a game
+
     WIN_W = 400
     WIN_H = 262
     BASE_TOP_Y = 24
@@ -722,10 +724,11 @@ class LiquidGlassIsland(QWidget):
         self._front_seen = None  # at the last look: the window in front, and whether something was to be heard
         self._game_left = 0.0   # since when it is no longer in front
         self._scene = self._quiet_scene = None
-        self._clear_glass = False  # the live glass turned out too slow beside a game
-        self._flat_look = None
         self._told = set()      # games whose exclusive full screen was already explained
         self.hands = vixie_games.Hands()
+        self._button_moved.connect(self._answer_at_once)
+        self.hands.moved = self._button_moved.emit  # comes from another thread
+        self._hurry = 0.0  # draw every picture until then: the player just did something
         self._grabbable = False
         self._watcher, self._watch_at = vixie_watch.Watcher(), 0.0
         self._mouse_at = None
@@ -990,10 +993,7 @@ class LiquidGlassIsland(QWidget):
         ex |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST
         # In a game every click belongs to the game, unless the two hotkeys are held to grab the partner
         _set_ex(self.hwnd, GWL_EXSTYLE, ex | WS_EX_TRANSPARENT if self._in_game() and not self._grabbable else ex & ~WS_EX_TRANSPARENT)
-        if self._in_game() and self._clear_glass:
-            self.glass_view.stop()
-        else:
-            self.glass_view.start()
+        self.glass_view.start()
 
     def set_locked(self, on):
         """The music island can be dragged unless locked. The main island always stays at the top centre."""
@@ -1280,9 +1280,6 @@ class LiquidGlassIsland(QWidget):
         if self.game is not None:
             r = self._pill_rect()
             vixie_games.Eye.bubble = (r.x() - 6, r.y() - 6, r.width() + 12, r.height() + 12) if self.isVisible() else None
-        if self._in_game() and self.isVisible() and not self._clear_glass and capture_cost() > 0.055:
-            self._clear_glass = True  # a slow computer: clear glass, which costs nothing
-            self._apply_win32_flags()
         if (self._in_game() or self.game is not None and self.game.full) and self.isVisible() and now - self._top_at > 3.0:
             self._top_at = now  # some games put themselves on top again and again
             user32.SetWindowPos(self.hwnd, ctypes.wintypes.HWND(-1), 0, 0, 0, 0, 0x0013)
@@ -2108,8 +2105,14 @@ class LiquidGlassIsland(QWidget):
             self.timer.stop()
         else:
             FrameClock.get().leave(self, self._tick, first=True)
-            if not self.timer.isActive():
+            if not self.timer.isActive() or self.timer.interval() != 33:
                 self.timer.start(33)
+
+    def _answer_at_once(self):
+        """A button moved in the game. Do not wait for the next picture."""
+        self._hurry = time.monotonic() + 0.6
+        if self.isVisible() and self.state == "music" and self._playing_along():
+            self._tick()
 
     def _tick(self):
         FrameClock.get().frame_done()
@@ -2258,6 +2261,11 @@ class LiquidGlassIsland(QWidget):
             self.glass_view.stop()
             self._pace(False)
             return
+
+        if self._in_game():
+            pace = 16 if now < self._hurry else 33
+            if self.timer.isActive() and self.timer.interval() != pace:
+                self.timer.setInterval(pace)
 
         # Redraw only when something moves or the desktop behind changed
         springs = (self.cap_w_sp, self.cap_h_sp, self.y_sp, self.alpha_sp, self.sep_sp, self.merge_sp, self.dd_sp,
@@ -2482,13 +2490,6 @@ class LiquidGlassIsland(QWidget):
             timer_r, stop_r = self._listening_parts(cap_r)
             a *= smooth(self._swap, 0.2, 1.0)
             inners += [(timer_r, 99.0, 0.25, 1.0, a), (stop_r, 99.0, 0.25 + 0.75 * self.stop_hov_sp.value, 1.0, a)]
-        if self._in_game() and self._clear_glass:
-            look = (tuple((round(r.x(), 1), round(r.y(), 1), round(r.width(), 1), round(r.height(), 1)) for r, *_ in shapes), len(inners), ui_scale())
-            if look != self._flat_look or self.glass_view.image is None:
-                self._flat_look = look
-                self.glass_view.image = self.glass_view.plain(shapes, inners)
-            return
-        self._flat_look = None
         c = self._cursor_local_pt
         on = 1.0 if self.is_hovered else 0.0
         level = self._swell

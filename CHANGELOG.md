@@ -1,5 +1,13 @@
 # What is new
 
+## 1.9.6
+
+- **Liquid glass in every game.** When a game began, vixie often changed to a simple clear glass and stayed there, also on fast computers. Its first look at the screen takes longer, and vixie took that for a slow computer. Now the glass always bends what is behind it. A slow computer only gets fewer pictures a second.
+- **It reacts the moment you press.** Shots, swords, punches, bows, magic and digging, with mouse and controller, usually within 5 thousandths of a second. Before, it looked about 30 times a second and missed quick clicks.
+- **It shoots with you.** When you fire without aiming, vixie fires too, also in bursts. Before, it hid behind its cover.
+- Aiming starts and ends at once, and steering follows faster.
+- The privacy policy now also names the left mouse button and Esc, which vixie notices in games.
+
 ## 1.9.5
 
 - **Fixed: the hotkey started and stopped again at once.** On some computers Windows reports a key in two ways, and a key held a little longer counted as a second press. It looked as if the microphone did not hear you, while a click on the button worked.

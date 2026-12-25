@@ -15,6 +15,7 @@ import ctypes.wintypes as wt
 import math
 import os
 import re
+import threading
 import time
 
 import numpy as np
@@ -310,7 +311,9 @@ class GameMind:
         self.seen = {}                    # what the pictures show, each 0..1, calmed over the last looks
         self.place = ""                   # the clear winner: an act, "foot", "menu", or "" while unsure
         self._place_age = 99.0
-        self._firing, self._fire_t = False, 0.0
+        self._clicks, self._fire_t, self._held = None, 0.0, 0.0
+        self._aimed = False
+        self.shooting, self._shoot_left = False, 0.0  # the player fires, without looking through the sights
 
     def watch(self, scenes, dt):
         """scenes: what one look at the picture says, see vixie_eyes. Pictures decide where one is; sounds only help."""
@@ -333,7 +336,7 @@ class GameMind:
             self.place = ""
         here = "foot" if self.place == "aim" else self.place
         usual = LIKELY[self.kind][0]
-        if here in self.proof and (likely.get(here, 0.0) > 0.0 or self.kind == "any") and not self.aiming:
+        if here in self.proof and (likely.get(here, 0.0) > 0.0 or self.kind == "any") and not (self.aiming or self.shooting):
             if self.act != here and self.age > 0.8:
                 self.act, self.age = here, 0.0
         elif here == "foot" and self.kind in ON_FOOT and self.act in SEATS:
@@ -343,12 +346,16 @@ class GameMind:
     def _attack(self, hands, dt):
         """The robot strikes or fires in the moment the button goes down, not when the sound arrives."""
         self._fire_t += dt
-        held = hands.attack and self.place not in ("menu", *SEATS) and self.act not in SEATS
-        first, self._firing = held and not self._firing, held
-        if not held or self.act not in ("aim", "cover", "sword", "gloves", "pick", "bow", "wand"):
+        self._held = self._held + dt if hands.attack else 0.0
+        new = 0 if self._clicks is None else hands.clicks - self._clicks  # all presses since the last picture, however short
+        self._clicks = hands.clicks
+        if self.place in ("menu", *SEATS) or self.act in SEATS or self.act not in ("aim", "gun", "cover", "sword", "gloves", "pick", "bow", "wand"):
             return
-        if first or self.act == "aim" and self._fire_t > 0.17 and self.proof["cover"] > 0.25:
-            self.hits, self.hit, self._fire_t, self._since_hit = self.hits + 1, 1.0, 0.0, 0.0
+        # A gun goes on firing while the button is really held (a click takes up to 0.2 s), as long as the game is loud: an
+        # empty one is silent
+        burst = self._held > 0.24 and self.act in ("aim", "gun") and self._fire_t > 0.11 and (self.t == 0.0 or self.level > 0.18)
+        if new > 0 or burst:
+            self.hits, self.hit, self._fire_t, self._since_hit = self.hits + max(1, new), 1.0, 0.0, 0.0
 
     def play(self, hands, dt):
         """What the player's hands say, with every picture."""
@@ -391,21 +398,39 @@ class GameMind:
             self.driving = 14.0
         if self._walk_t > 2.0:
             self.driving = 0.0
-        if self.kind in AIMS:
-            what = AIMS[self.kind]
+        what = AIMS.get(self.kind) or ("aim" if self.kind == "any" and self.proof["cover"] > 0.25 else None)
+        if what is None:
+            self.aiming = self.shooting = self._aimed = False
+            self._aim_t = self._aim_left = self._shoot_left = 0.0
+            if self.act in ("gun", "aim"):
+                self.act, self.age = LIKELY[self.kind][0], 0.0
+        else:
             if self.place:
                 seated = self.place in SEATS or self.place == "menu"
             else:  # brake and aim are the same button: only who was on foot just now, or shoots, can aim
                 seated = self.act in SEATS or self.driving > 0.0 and self.proof["wheel"] > 0.10 or self.pad and self._on_foot <= 0.0
             seated = seated or self.proof["heli"] > 0.6  # the triggers of a helicopter
             self._on_foot = 8.0 if self._walk_t > 0.5 or self.aiming or self.proof["cover"] > 0.25 else 0.0 if hands.raw_gas > 0.35 and self.proof["cover"] < 0.12 else max(0.0, self._on_foot - dt)
-            fires = hands.attack and self.proof["cover"] > 0.20 and what == "aim"
-            self._aim_t = self._aim_t + dt if (hands.aim or fires) and not seated and (what == "aim" or self.pad) else 0.0
-            self._aim_left = (1.4 if what == "aim" else 4.0) if self._aim_t > (0.28 if what == "aim" else 0.8) else max(0.0, self._aim_left - dt)
+            # With the mouse the right button only aims. On a controller the same trigger is the brake of a car: look twice
+            patience = 0.8 if what != "aim" else 0.28 if self.pad and self.kind != "shooter" else 0.0 if self.kind == "shooter" else 0.06
+            self._aim_t = self._aim_t + dt if hands.aim and not seated and (what == "aim" or self.pad) else 0.0
+            stays = 4.0 if what != "aim" else 1.4 if self.pad and self.kind != "shooter" else 0.30
+            if self._aim_t > patience:
+                self._aim_left, self._aimed = stays, True
+            else:
+                if self._aimed and hands.tapped and what == "aim":
+                    self._aim_left = 1.2  # only a short tap: in many games the sights stay up then
+                self._aimed, self._aim_left = False, max(0.0, self._aim_left - dt)
             self.aiming = self._aim_left > 0.0
+            armed = what == "aim" and not seated and (self.kind == "shooter" or self.proof["cover"] > 0.20 or self.place == "aim")
+            fires = hands.attack or self._clicks is not None and hands.clicks != self._clicks
+            self._shoot_left = 0.9 if armed and fires else max(0.0, self._shoot_left - dt)
+            self.shooting = self._shoot_left > 0.0 and not seated and not self.aiming
             if self.aiming and self.act != what:
                 self.act, self.age = what, 0.0
-            elif self.act == "aim" and not self.aiming:
+            elif self.shooting and self.act != "gun":
+                self.act, self.age = "gun", 0.0
+            elif self.act == "aim" and not self.aiming or self.act == "gun" and not self.shooting:
                 self.act, self.age = ("cover" if self.proof["cover"] > ENOUGH or self.kind == "shooter" else LIKELY[self.kind][0]), 0.0
         self._attack(hands, dt)
 
@@ -499,7 +524,7 @@ class GameMind:
         self._relief(found, dt)
         best = max(weight, key=weight.get)
         now, clear = weight.get(self.act, 0.0), weight[best] > ENOUGH
-        if self.aiming or self.place == "menu":
+        if self.aiming or self.shooting or self.place == "menu":
             pass  # the hands decide, and a menu changes nothing
         elif self.age > HOLD:
             if clear and best != self.act and (self.act == usual or weight[best] > 1.25 * now):
@@ -532,6 +557,42 @@ class _Pad(ctypes.Structure):
                 ("lx", ctypes.c_short), ("ly", ctypes.c_short), ("rx", ctypes.c_short), ("ry", ctypes.c_short)]
 
 
+class _Buttons(threading.Thread):
+    """Looks at the two mouse buttons and the triggers about 250 times a second, so that not even the quickest click is
+    missed, and calls `moved` in the same moment. Only while a game is in front: it ends a second after the last question."""
+
+    def __init__(self, hands):
+        super().__init__(daemon=True)
+        self.hands, self.asked = hands, time.monotonic()
+        self.start()
+
+    def run(self):
+        h, pad = self.hands, _Pad()
+        fire = aim = None
+        while time.monotonic() - self.asked < 1.0:
+            down = _user.GetAsyncKeyState
+            f, a, slot = bool(down(0x01) & 0x8000), bool(down(0x02) & 0x8000), h._slot
+            if slot is not None and h._x(slot, ctypes.byref(pad)) == 0:
+                f, a = f or pad.rt > 90 or bool(pad.buttons & 0x0200), a or pad.lt > 90
+            if fire is None:
+                fire, aim = f, a
+            news = f != fire or a != aim
+            if f and not fire:
+                h.clicks += 1
+            if a and not aim:
+                h._aim_at, h.tapped = time.monotonic(), False
+            elif aim and not a:
+                h.tapped = time.monotonic() - h._aim_at < 0.18
+            fire, aim = f, a
+            h._fire, h._aims = f, a
+            if news and h.moved is not None:
+                try:
+                    h.moved()
+                except RuntimeError:
+                    return  # vixie is closing
+            time.sleep(0.004)
+
+
 class Hands:
     """steer -1..1, gas 0..1, brake 0..1, aim from the controller, or from the arrow keys and WASD while steering."""
     def __init__(self):
@@ -539,6 +600,10 @@ class Hands:
         self.pressed = 0       # how many buttons were pressed so far
         self.pad = self.aim = self.typing = self.attack = self.paused = False
         self._pause_down = False
+        self.clicks = 0        # how often the attack was pressed so far
+        self.tapped = False    # the last aiming was only a short tap
+        self.moved = None      # called by the watcher the moment a button moves
+        self._watch, self._fire, self._aims, self._aim_at = None, False, False, 0.0
         self.raw_gas = self.raw_brake = self.forward = 0.0
         self.keys_forward = self.keys_turn = self.sprint = False
         self._look = 0.0
@@ -570,6 +635,11 @@ class Hands:
         return None
 
     def read(self, dt, steering):
+        watch = self._watch  # it may end at any moment, so it is only asked once
+        if watch is None or not watch.is_alive():
+            self._fire = self._aims = False  # whatever was held before the player went away
+            watch = self._watch = _Buttons(self)
+        watch.asked = time.monotonic()
         p = self._controller()
         self.pad = p is not None
         steer = gas = brake = 0.0
@@ -585,14 +655,14 @@ class Hands:
         self.raw_gas, self.raw_brake = gas, brake
         self.keys_forward, self.keys_turn, self.sprint = down(0x57, 0x26), down(0x41, 0x44, 0x25, 0x27), down(0x10)
         self.typing = self.keys_forward or self.keys_turn or down(0x53)
-        self.aim = brake > 0.5 or down(0x02)  # left trigger, right mouse button
+        self.aim = self._aims or brake > 0.5 or down(0x02)  # left trigger, right mouse button
         pause = down(0x1B) or p is not None and bool(p.buttons & 0x0010)  # Esc or Start
         self.paused, self._pause_down = pause and not self._pause_down, pause
-        self.attack = gas > 0.5 or down(0x01) or p is not None and bool(p.buttons & 0x0200)  # right trigger or bumper, left button
+        self.attack = self._fire or gas > 0.5 or down(0x01) or p is not None and bool(p.buttons & 0x0200)  # right trigger or bumper, left button
         if steering and abs(steer) < 0.05 and gas < 0.05:
             steer = steer or float(down(0x44, 0x27)) - float(down(0x41, 0x25))
             gas, brake = max(gas, float(down(0x57, 0x26))), max(brake, float(down(0x53, 0x28)))
-        k = 1.0 - math.exp(-dt / 0.09)
+        k = 1.0 - math.exp(-dt / 0.04)
         self.steer += (max(-1.0, min(1.0, steer)) - self.steer) * k
         self.gas += (gas - self.gas) * k
         self.brake += (brake - self.brake) * k
