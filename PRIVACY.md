@@ -17,7 +17,8 @@ What leaves your computer
 
 What stays on your computer
 
-- Recordings are kept in memory only, and are gone after the text has arrived.
+- Recordings are kept in memory only, and are gone after the text has arrived. Without internet vixie keeps
+  the last ones for about three minutes and sends them when the connection is back.
 - The music partner listens to the sound your computer plays, never to the microphone. The sound is
   examined in memory. It is not stored and not sent.
 - To keep quiet in your calls, vixie looks in Windows whether another program is using the microphone right now.

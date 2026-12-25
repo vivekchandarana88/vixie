@@ -1,5 +1,17 @@
 # What is new
 
+## 1.7.1
+
+- Music in feeds like Instagram and Pinterest, where short clips start and stop all the time, is heard again. Before, vixie could take the speakers for silent and then ignored every song until it was restarted.
+- The hotkeys and the music partner can no longer freeze together when windows and music come and go quickly.
+- One small error no longer ends the listening to music.
+- **No internet? What you said is not lost.** vixie keeps it in memory for about three minutes, tries again, and copies the text as soon as you are back online.
+- Messages say what is really wrong: the key, Google's free limit, a busy Google, a muted microphone.
+- A headset that you plug in later is found at once, and one that is pulled out no longer keeps vixie listening.
+- The text is never lost when another program holds the clipboard.
+- The partner key no longer hides a running recording.
+- When a monitor is unplugged, the partner comes back into view.
+
 ## 1.7.0
 
 - **Hold Alt and press Space** to speak, and the same again to stop. It works in every app, also in the middle of typing, and the app in front never notices. Alt + Esc shows or hides the bubble.

@@ -475,6 +475,7 @@ class MusicEar:
     START, STOP = 1.0, 1.8  # seconds of sound before joining, of silence before leaving
     HUSH = 0.18             # silence after which the dancing stops
     QUIET = 0.002
+    DEAF = 12.0             # seconds until a silent device gets another chance
 
     def __init__(self):
         self.playing = False      # the robot should be on stage
@@ -482,10 +483,12 @@ class MusicEar:
         self.heard = Heard()
         self._on = False
         self.busy_screen = False
-        self._deaf = set()  # ids of devices that show volume but hand out silence
+        self._deaf = {}      # devices that show volume but hand out silence, and until when they are left alone
+        self._proven = set()  # devices that have delivered real sound: never deaf, at most between two clips
         self._wake = threading.Event()
         self._thread = self._ears = None
         self._mind = None  # shared with the recogniser thread
+        self.report = None  # called with an unexpected error
 
     def _publish(self, m):
         h = Heard()
@@ -541,7 +544,9 @@ class MusicEar:
                 fresh.append(o)
         for gone in known.values():
             gone.close()
-        self._deaf &= {o.id for o in fresh}
+        here = {o.id for o in fresh}
+        self._deaf = {k: v for k, v in self._deaf.items() if k in here}
+        self._proven &= here
         return fresh
 
     def _loudest(self, outs):
@@ -553,8 +558,8 @@ class MusicEar:
             except OSError:
                 continue  # just unplugged; the next refresh drops it
             if peak > self.QUIET:
-                playing.append((o.id in self._deaf, -peak, o))
-        return [o for *_, o in sorted(playing, key=lambda p: p[:2])]
+                playing.append((o.id in self._deaf, o.id not in self._proven, -peak, o))
+        return [o for *_, o in sorted(playing, key=lambda p: p[:3])]
 
     def _loop(self):
         _ole.CoInitializeEx(None, 0)
@@ -580,6 +585,7 @@ class MusicEar:
                     if src is not None and src not in outs:
                         drop_source()
                     self.busy_screen = _fullscreen_app()
+                self._deaf = {k: v for k, v in self._deaf.items() if v > now}
                 playing = self._loudest(outs)
                 sound = any(o.id not in self._deaf for o in playing)
                 if real and mind is not None:
@@ -616,15 +622,17 @@ class MusicEar:
                         fed = now
                     if x.any():
                         blank, real = 0.0, True
-                        self._deaf.discard(src.id)
+                        self._deaf.pop(src.id, None)
+                        self._proven.add(src.id)
                     elif playing:
                         blank += dt
                     self._publish(mind)
-                    if blank > (1.0 if real else 0.35):
+                    if blank > (1.0 if real or src.id in self._proven else 0.35):
                         # Something plays, but not here. Virtual surround drivers even show volume on their own
                         # meter while handing out silence; the sound is on the real speakers behind them.
-                        if not real:
-                            self._deaf.add(src.id)
+                        # Not for ever: a clip in a feed that stops at the wrong moment looks just the same.
+                        if not real and src.id not in self._proven:
+                            self._deaf[src.id] = now + self.DEAF
                         drop_source()
                     self._wake.wait(0.010)
                 else:
@@ -639,6 +647,11 @@ class MusicEar:
                 outs, checked = [], 0.0
                 self.playing = False
                 self._wake.wait(1.5)
+            except Exception as e:  # one bad moment must not end the listening until the next start
+                if self.report is not None:
+                    self.report(type(e), e, e.__traceback__)
+                drop_source()
+                self._wake.wait(1.0)
             self._wake.clear()
         drop_source()
         for o in outs:

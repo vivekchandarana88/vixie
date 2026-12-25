@@ -646,7 +646,7 @@ class Around:
 
 class _Silence:
     """What a robot hears that has nothing to do with music."""
-    sounding, level, bars = False, 0.0, ()
+    sounding, singing, talking, level, bars = False, False, False, 0.0, ()
 
 
 class _OwnTune:
@@ -1343,7 +1343,7 @@ class FrameClock(QObject):
             flush = ctypes.WinDLL("dwmapi").DwmFlush
         except OSError:
             flush = None
-        period, last, passed = 1 / 60, time.perf_counter(), 0
+        period, last, passed, sent = 1 / 60, time.perf_counter(), 0, 0.0
         self._done.set()
         while True:
             if not self._run.is_set():
@@ -1358,10 +1358,12 @@ class FrameClock(QObject):
             if 0.003 < gap < 0.025:
                 period += (gap - period) * 0.05
             passed += max(1, round(gap / period))
-            # Every nth refresh, but never queue frames faster than they can be drawn
-            if passed >= max(1, math.ceil(0.0152 / period)) and self._done.is_set():
+            # Every nth refresh, but never queue frames faster than they can be drawn. A window that stops drawing
+            # just as its turn comes never answers. Without the limit everything would then wait for it for ever:
+            # nothing moves, and no hotkey is carried out.
+            if passed >= max(1, math.ceil(0.0152 / period)) and (self._done.is_set() or now - sent > 0.2):
                 self._done.clear()
-                passed = 0
+                passed, sent = 0, now
                 try:
                     self.first.emit()
                     self.beat.emit()

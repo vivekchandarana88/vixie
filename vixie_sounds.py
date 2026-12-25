@@ -14,6 +14,7 @@ REST = 4.0  # seconds without a sound before the speaker is let go
 on = True            # the switch in Settings
 busy_until = 0.0     # the music partner listens to the speakers and must not take these for music
 _rng = np.random.default_rng()
+audio_lock = threading.Lock()  # the sound library must not open or close two devices at the same time
 
 
 # --------------------------------------------------------------------------- building blocks
@@ -149,6 +150,7 @@ class _Speaker:
         self.waiting = []  # wishes for the worker: (name, n, loud, when)
         self.used = 0.0
         self.thread = None
+        self.stream = None
 
     def add(self, name, n, loud):
         with self.lock:
@@ -178,9 +180,8 @@ class _Speaker:
         """Opening the speaker takes a moment, so it never happens on the UI thread."""
         global busy_until
         import sounddevice as sd
-        stream = None
         while True:
-            self.wake.wait(1.0 if stream is not None else None)
+            self.wake.wait(1.0 if self.stream is not None else None)
             self.wake.clear()
             with self.lock:
                 wishes, self.waiting = self.waiting, []
@@ -189,23 +190,31 @@ class _Speaker:
                     continue  # too late to fit the movement
                 try:
                     x = SOUNDS[name](0.96 + 0.08 * _rng.random(), n) * loud
-                    if stream is None:
-                        stream = sd.OutputStream(samplerate=RATE, channels=1, dtype="float32", latency=0.06, device=_mapper(sd), callback=self._fill)
-                        stream.start()
+                    if self.stream is None:
+                        with audio_lock:
+                            self.stream = sd.OutputStream(samplerate=RATE, channels=1, dtype="float32", latency=0.06, device=_mapper(sd), callback=self._fill)
+                            self.stream.start()
                 except Exception as e:  # no speaker: stay quiet
                     print(f"[Sound] {e}")
-                    stream = None
+                    self.stream = None
                     continue
                 self.used = time.monotonic()
                 busy_until = max(busy_until, self.used + len(x) / RATE + 0.45)  # it comes back a little late
                 with self.lock:
                     self.voices = self.voices[-7:] + [[x, 0]]
-            if stream is not None and time.monotonic() - self.used > REST:
-                try:
-                    stream.close()
-                except Exception:
-                    pass
-                stream = None
+            if self.stream is not None and time.monotonic() - self.used > REST:
+                with audio_lock:
+                    let_go()
+
+
+def let_go():
+    """Close the speaker. Only while holding audio_lock."""
+    stream, _speaker.stream = _speaker.stream, None
+    if stream is not None:
+        try:
+            stream.close()
+        except Exception:
+            pass
 
 
 def _mapper(sd):

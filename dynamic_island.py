@@ -63,6 +63,7 @@ HOVER_EXTEND_HIDE_SEC = 5.5
 PASTED_SEC = 1.2      # the text is there to see, a glance is enough
 COPIED_SEC = 4.0      # still has to be pasted; goes at once when it is
 NOSPEECH_SEC = 1.4    # then the bubble comes back for another try
+COPIED_TEXT = "Copied, now Ctrl + V"
 AGAIN_SEC = 3.0       # that long
 AGAIN_CLICK_SEC = 5.0 # longer for those who work with the mouse, or without a hold key
 ERROR_HIDE_SEC = 4.0  # has to be read
@@ -336,6 +337,43 @@ def load_gemini_api_key():
     except Exception:
         return ""
 
+class GeminiError(RuntimeError):
+    """Google answered, but with a no."""
+    def __init__(self, status, message):
+        super().__init__(f"HTTP {status}: {message}")
+        self.status = status
+        low = message.lower()
+        self.about_key = status in (401, 403) or "api key" in low or "api_key" in low
+
+
+def what_went_wrong(e):
+    """(what to tell the user, whether trying again later can help)"""
+    if isinstance(e, GeminiError):
+        if e.about_key:
+            return "Google refuses the key", False
+        if e.status == 429:
+            return "Google's free limit is used up", False
+        if e.status == 404:
+            return "Please update vixie", False
+        if e.status >= 500:
+            return "Google is busy, I keep trying", True
+        return "Google said no", False
+    if isinstance(e, TimeoutError):
+        return "No answer, I keep trying", True
+    return "No internet, I keep trying", True
+
+
+def copy_text(text):
+    """Another program can hold the clipboard for a moment. False when it does not let go."""
+    for _ in range(12):
+        try:
+            pyperclip.copy(text)
+            return True
+        except Exception:
+            time.sleep(0.05)
+    return False
+
+
 class GeminiClient:
     """Small direct client for Gemini's generateContent. Keeps one HTTPS connection open between dictations."""
     HOST = "generativelanguage.googleapis.com"
@@ -355,7 +393,7 @@ class GeminiClient:
             ctx.load_verify_locations(certifi.where())
         except Exception:
             pass  # the Windows certificate store alone is normally enough
-        return http.client.HTTPSConnection(self.HOST, timeout=60, context=ctx)
+        return http.client.HTTPSConnection(self.HOST, timeout=30, context=ctx)
 
     def generate(self, model, prompt, wav=None):
         """Returns the reply text. Raises on network trouble or when Google refuses the request."""
@@ -389,9 +427,11 @@ class GeminiClient:
         try:
             info = json.loads(data)
         except ValueError:
-            info = {}
+            info = None
         if status != 200:
-            raise RuntimeError(f"HTTP {status}: {info.get('error', {}).get('message', 'request failed')[:200]}")
+            raise GeminiError(status, ((info or {}).get("error") or {}).get("message", "request failed")[:200])
+        if not isinstance(info, dict):  # the login page of a hotel or train network
+            raise ConnectionError("something else answered instead of Google")
         cand = (info.get("candidates") or [{}])[0]
         return "".join(p.get("text", "") for p in cand.get("content", {}).get("parts", []) if not p.get("thought"))
 
@@ -638,6 +678,7 @@ class LiquidGlassIsland(QWidget):
         self.last_t = time.monotonic()
         self.anim_t = 0.0
         self._was_moving = True
+        self._screens = set()
         self._press, self._dragging = None, False
         self._vel, self._last_xy = [0.0, 0.0], None
         self._lag = (AppleSpring(0.0, 0.46, 0.34), AppleSpring(0.0, 0.46, 0.34))
@@ -654,6 +695,7 @@ class LiquidGlassIsland(QWidget):
         self._last_wish = {}
         self._asking_key = False
         self._after_paste = False  # the bubble came back by itself: the keyboard belongs to the text again
+        self._chunks_seen, self._chunk_at = 0, 0.0  # is the microphone still sending?
         self._by_mouse = False     # this dictation was started with a click on the bubble
         self._available_update = None
         self._up_to_date = False  # the last check found nothing newer
@@ -661,6 +703,8 @@ class LiquidGlassIsland(QWidget):
         self._cross = None      # appears while the partner is dragged: let go on it to switch the partner off
         self._alone = False     # the partner is there without music
         self._mouse_at = None
+        self._music_fault = -99.0
+        self.ear.report = _note_error
         self._picture = None    # what the resting character looked like when it was last drawn
         self.panel_hot = False  # panel in front and not typing: the listen key works without the bubble
         self._hook_thread = threading.Thread(target=self._run_key_hook, daemon=True)
@@ -726,6 +770,9 @@ class LiquidGlassIsland(QWidget):
         self.ear.enable(self.settings.get("music_partner", True))
         print(f"[vixie] Ready. {key_hint(self.settings)}")
 
+        for signal in (QApplication.instance().primaryScreenChanged, QApplication.instance().screenRemoved, QApplication.instance().screenAdded):
+            signal.connect(lambda *_a: QTimer.singleShot(400, self._back_in_view))
+        self._watch_screens()
         self.timer = QTimer(self)
         self.timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self._tick)
@@ -777,6 +824,18 @@ class LiquidGlassIsland(QWidget):
         side = ui(self.WIN_W) // 2 - ui(125)
         return (max(geo.left() - side, min(geo.right() - ui(self.WIN_W) + side, x)),
                 max(geo.top() - ui(self.BASE_TOP_Y - 8), min(geo.bottom() - ui(self.BASE_TOP_Y + 62), y)))
+
+    def _watch_screens(self):
+        for screen in QApplication.screens():
+            if screen not in self._screens:
+                screen.availableGeometryChanged.connect(lambda *_a: QTimer.singleShot(400, self._back_in_view))
+                self._screens.add(screen)
+
+    def _back_in_view(self):
+        """A monitor was unplugged, added or changed its size: the partner can stand there for hours, so move it now."""
+        self._watch_screens()
+        if self.isVisible() and not self._dragging:
+            self._glide()
 
     def move_home(self):
         self.settings["island_pos"] = None
@@ -1115,6 +1174,8 @@ class LiquidGlassIsland(QWidget):
             self._settings_win.sync_music()
         if show_note:
             vixie_sounds.play("on" if on else "off")
+        if self.is_recording or self.is_processing:
+            return  # the microphone must never run behind another message; the partner comes or goes afterwards
         if self.state == "music" and not on:
             self._set_state("hidden")
         elif on and self.state in ("hidden", "note") and self._music_ready():
@@ -1301,7 +1362,8 @@ class LiquidGlassIsland(QWidget):
             self.alpha_sp.set(1.0, response=0.20, damping_fraction=0.92)
         else:
             self.merge_sp.set(1.0, response=0.42, damping_fraction=0.80)
-            self.cap_w_sp.set(156.0, response=0.42, damping_fraction=0.80)
+            words = QFontMetricsF(pixel_font(15)).horizontalAdvance(self.status_text) / ui_scale() if len(self.status_text) > 9 else 0.0
+            self.cap_w_sp.set(max(156.0, words + 74.0), response=0.42, damping_fraction=0.80)
             self.cap_h_sp.set(48.0, response=0.42, damping_fraction=0.80)
             self.y_sp.set(self.BASE_TOP_Y, response=0.40, damping_fraction=0.82)
             self.alpha_sp.set(1.0, response=0.20, damping_fraction=0.92)
@@ -1322,6 +1384,7 @@ class LiquidGlassIsland(QWidget):
             return
         self._capture_target_hwnd()
         self.audio_chunks = []
+        self._chunks_seen = 0
         self._last_chunk = None
         self.voice.reset()
         self._wave_bars = self.voice.bars
@@ -1343,11 +1406,22 @@ class LiquidGlassIsland(QWidget):
             chunks.append(chunk)
             self._last_chunk = chunk
 
-        try:
+        def open_it():
             dev_info = sd.query_devices(sd.default.device[0])
             self.rec_sr = max(SAMPLE_RATE, int(dev_info.get("default_samplerate") or SAMPLE_RATE))
             stream = sd.InputStream(samplerate=self.rec_sr, channels=1, dtype="float32", blocksize=1024, callback=on_audio)
             stream.start()
+            return stream
+
+        try:
+            with vixie_sounds.audio_lock:
+                try:
+                    stream = open_it()
+                except Exception:  # the list of devices is from the start of vixie: look again, a headset may be new
+                    vixie_sounds.let_go()
+                    sd._terminate()
+                    sd._initialize()
+                    stream = open_it()
         except Exception as e:
             print(f"[Mic] Error: {e}")
             self.ui_q.put(("mic_error", gen))
@@ -1372,8 +1446,9 @@ class LiquidGlassIsland(QWidget):
     @staticmethod
     def _drop_stream(stream):
         try:
-            stream.abort()
-            stream.close()
+            with vixie_sounds.audio_lock:
+                stream.abort()
+                stream.close()
         except Exception:
             pass
 
@@ -1460,44 +1535,31 @@ class LiquidGlassIsland(QWidget):
     def _worker_transcribe(self, chunks, sr, mode, target_hwnd):
         try:
             audio_f32, wav_bytes, rms = self._prepare_audio(chunks, sr)
+            if audio_f32 is not None and rms < 1e-6:  # not one sample moved: a real microphone always hisses a little
+                self.ui_q.put(("done", ("error", "Your mic is muted")))
+                return
             if audio_f32 is None or rms < 0.002:
                 self.ui_q.put(("done", ("nospeech", "No speech")))
                 return
 
-            text = ""
             evt = getattr(self, "_gemini_ready_evt", None)
             if evt is not None and not evt.is_set():
                 evt.wait(timeout=4.0)
             if self.gemini_client is not None:
                 try:
-                    t0 = time.perf_counter()
-                    resp = self.gemini_client.generate(GEMINI_MODEL, self._build_prompt(mode), wav_bytes)
-                    dt = time.perf_counter() - t0
-                    text = resp.strip().strip('"').strip()
-                    print(f"[Gemini] Raw {mode} ({dt:.2f}s): {text}")
-                    self._last_raw_transcript = str(text).strip()
-                    if text and "[NO_SPEECH]" not in text.upper():
-                        try:
-                            t1 = time.perf_counter()
-                            clean_resp = self.gemini_client.generate(
-                                GEMINI_MODEL,
-                                (
-                                    "You are a dictation post-processor. Rewrite this raw speech transcript as a clean, ready-to-send message. "
-                                    "Automatically remove false starts, self-corrections (when the speaker backs up or changes direction), "
-                                    "repeated phrases, and hesitation sounds. Preserve only the speaker's final intended meaning, "
-                                    "exact language mix, and natural tone. Return ONLY the cleaned text with no quotes or labels.\n\n"
-                                    f"{text}"
-                                ),
-                            )
-                            cleaned = clean_resp.strip().strip('"').strip()
-                            if cleaned:
-                                text = cleaned
-                            print(f"[Gemini] Clean ({time.perf_counter() - t1:.2f}s): {text}")
-                        except Exception as ce:
-                            print(f"[Gemini] Cleanup skipped: {ce}")
+                    text = self._ask_google(wav_bytes, mode)
                 except Exception as ge:
                     print(f"[Gemini] Error ({ge}); using local faster-whisper fallback...")
-                    text = self._run_whisper_fallback(audio_f32, mode)
+                    try:
+                        text = self._run_whisper_fallback(audio_f32, mode)
+                    except ImportError:  # the installed app has no offline speech model
+                        message, again = what_went_wrong(ge)
+                        if again:
+                            threading.Thread(target=self._try_again, args=(wav_bytes, mode), daemon=True).start()
+                        elif isinstance(ge, GeminiError) and ge.about_key:
+                            self.ui_q.put(("ask_key", None))
+                        self.ui_q.put(("done", ("error", message)))
+                        return
             else:
                 text = self._run_whisper_fallback(audio_f32, mode)
 
@@ -1505,25 +1567,73 @@ class LiquidGlassIsland(QWidget):
                 self.ui_q.put(("done", ("nospeech", "No speech")))
                 return
 
-            pyperclip.copy(text)
-            if self.settings.get("auto_paste", True):
-                do_paste, reason = should_auto_paste(target_hwnd, self.hwnd)
-            else:
-                do_paste, reason = False, "auto-paste is off"
+            if not copy_text(text):  # another program holds the clipboard: pasting would bring back something old
+                self.ui_q.put(("done", ("error", "Clipboard is busy, text is in vixie", text)))
+                return
+            try:
+                if self.settings.get("auto_paste", True):
+                    do_paste, reason = should_auto_paste(target_hwnd, self.hwnd)
+                else:
+                    do_paste, reason = False, "auto-paste is off"
+            except Exception as e:
+                do_paste, reason = False, f"could not look at the text field ({e})"
             if do_paste and user32.GetForegroundWindow() != target_hwnd:
                 do_paste, reason = False, "another window is in front now"  # never into the wrong chat
             print(f"[PasteCheck] paste={do_paste} | {reason}")
             if do_paste:
                 time.sleep(0.06)
                 send_ctrl_v()
-                self.ui_q.put(("done", ("pasted", "Pasted")))
+                self.ui_q.put(("done", ("pasted", "Pasted", text)))
             else:
-                self.ui_q.put(("done", ("copied", "Copied, now Ctrl + V")))
-        except ImportError:  # the installed app has no offline speech model
-            self.ui_q.put(("done", ("error", "No internet" if self.gemini_client is not None else "Add API key")))
+                self.ui_q.put(("done", ("copied", COPIED_TEXT, text)))
+        except ImportError:
+            self.ui_q.put(("done", ("error", "Add API key")))
         except Exception as e:
-            print(f"[Worker] Error: {e}")
+            _note_error(type(e), e, e.__traceback__)
             self.ui_q.put(("done", ("error", "Error")))
+
+    def _ask_google(self, wav_bytes, mode):
+        """Speech to clean text. Raises when Google can't be reached or says no."""
+        t0 = time.perf_counter()
+        text = self.gemini_client.generate(GEMINI_MODEL, self._build_prompt(mode), wav_bytes).strip().strip('"').strip()
+        print(f"[Gemini] Raw {mode} ({time.perf_counter() - t0:.2f}s): {text}")
+        self._last_raw_transcript = text
+        if text and "[NO_SPEECH]" not in text.upper():
+            try:
+                t1 = time.perf_counter()
+                cleaned = self.gemini_client.generate(
+                    GEMINI_MODEL,
+                    (
+                        "You are a dictation post-processor. Rewrite this raw speech transcript as a clean, ready-to-send message. "
+                        "Automatically remove false starts, self-corrections (when the speaker backs up or changes direction), "
+                        "repeated phrases, and hesitation sounds. Preserve only the speaker's final intended meaning, "
+                        "exact language mix, and natural tone. Return ONLY the cleaned text with no quotes or labels.\n\n"
+                        f"{text}"
+                    ),
+                ).strip().strip('"').strip()
+                text = cleaned or text
+                print(f"[Gemini] Clean ({time.perf_counter() - t1:.2f}s): {text}")
+            except Exception as ce:
+                print(f"[Gemini] Cleanup skipped: {ce}")
+        return text
+
+    def _try_again(self, wav_bytes, mode):
+        """The internet was away: keep the recording in memory and try for some minutes. What was said is not lost."""
+        for wait in (3, 5, 8, 12, 20, 30, 40, 60):
+            time.sleep(wait)
+            if getattr(self, "_quitting", False) or self.gemini_client is None:
+                return
+            if self.is_recording or self.is_processing:
+                continue
+            try:
+                text = self._ask_google(wav_bytes, mode)
+            except Exception as e:
+                if not what_went_wrong(e)[1]:
+                    return
+                continue
+            if text and "[NO_SPEECH]" not in text.upper():
+                self.ui_q.put(("late", text))
+            return
 
     def _run_whisper_fallback(self, audio_f32, mode):
         fw = self._get_fallback_whisper()
@@ -1629,6 +1739,12 @@ class LiquidGlassIsland(QWidget):
             return
 
     # ?? Continuous Loop ?????????????????????????????????????????????
+    def _remember(self, text):
+        """Into the panel and its history."""
+        self._last_transcript = text.strip()
+        self._history = ([{"clean": self._last_transcript, "raw": getattr(self, "_last_raw_transcript", "")}] + getattr(self, "_history", []))[:5]
+        self._transcript_seq = getattr(self, "_transcript_seq", 0) + 1
+
     def _too_soon(self, event):
         """The same wish can arrive twice, from the hook and from Windows."""
         now = time.monotonic()
@@ -1679,7 +1795,7 @@ class LiquidGlassIsland(QWidget):
             elif ev == "mic_error":
                 if payload == self._rec_gen:
                     self._close_mic()
-                    self._set_state("error", "Mic error", auto_hide_sec=ERROR_HIDE_SEC)
+                    self._set_state("error", "No microphone found", auto_hide_sec=ERROR_HIDE_SEC)
             elif ev == "update":
                 self._available_update = payload
                 self._up_to_date = payload is None
@@ -1699,24 +1815,21 @@ class LiquidGlassIsland(QWidget):
                 threading.Thread(target=self._toggle_music_if_free, args=(user32.GetForegroundWindow(),), daemon=True).start()
             elif ev == "toggle_music":
                 self.set_music_partner(not self.settings.get("music_partner", True), show_note=True)
+            elif ev == "ask_key":
+                QTimer.singleShot(900, self.ask_api_key)  # after the message has been read
+            elif ev == "late":  # the internet is back, see _try_again
+                self._remember(payload)
+                if not self.is_recording and not self.is_processing and copy_text(payload):
+                    self._by_mouse = False
+                    self._set_state("copied", "Back online. " + COPIED_TEXT, auto_hide_sec=2 * COPIED_SEC)
             elif ev == "cycle_mode":
                 self.set_mode(self.mode_idx + 1)
             elif ev == "done":
                 self.is_processing = False
-                st, msg = payload
+                st, msg, *rest = payload
                 self.is_processing = False
-                if st in ("copied", "pasted"):
-                    try:
-                        clip_txt = pyperclip.paste()
-                        if clip_txt and clip_txt.strip():
-                            self._last_transcript = clip_txt.strip()
-                            hist = getattr(self, "_history", [])
-                            raw_val = getattr(self, "_last_raw_transcript", "")
-                            hist.insert(0, {"clean": self._last_transcript, "raw": raw_val})
-                            self._history = hist[:5]
-                            self._transcript_seq = getattr(self, "_transcript_seq", 0) + 1
-                    except Exception:
-                        pass
+                if rest:
+                    self._remember(rest[0])
                 if st in ("nospeech", "copied", "pasted"):
                     self._show_result(st, msg)
                 else:
@@ -1787,7 +1900,14 @@ class LiquidGlassIsland(QWidget):
         self.last_t = now
         self.anim_t += dt
         self._drain_queue()
-        self._music_step(dt)
+        try:
+            self._music_step(dt)
+        except Exception:  # a mistake in the character must not stop the bubble and the hotkeys
+            if now - self._music_fault > 30.0:
+                self._music_fault = now
+                _note_error(*sys.exc_info())
+            self.stage = Stage()
+            self.stage.say = self._partner_sound
         self._check_show_request()
 
         if not self.isVisible() and self.state == "hidden":
@@ -1795,8 +1915,12 @@ class LiquidGlassIsland(QWidget):
                 self._cross_step(dt)
             return
 
-        if self.state == "listening" and (now - self.rec_start_ts > MAX_RECORD_SEC):
-            self.stop_and_process()
+        if self.state == "listening":
+            if len(self.audio_chunks) != self._chunks_seen:
+                self._chunks_seen, self._chunk_at = len(self.audio_chunks), now
+            gone = self._chunks_seen and now - self._chunk_at > 2.0  # a headset pulled out sends nothing more
+            if gone or now - self.rec_start_ts > MAX_RECORD_SEC:
+                self.stop_and_process()
 
         mic_r, mode_r, cap_r, dd_r, _dd_cr, _sep, m, dd_t = self._current_shapes()
         cursor_pt = QPointF(self.mapFromGlobal(QCursor.pos())) / ui_scale()
@@ -2473,13 +2597,25 @@ DEFAULT_VIXIE_SETTINGS = {
 
 
 
+def _makes_sense(name, value):
+    """A damaged or hand-made settings file must not stop vixie: each strange value falls back on its own."""
+    choices = {"hold_key": HOLD_OPTIONS, "show_hotkey": SHOW_OPTIONS, "listen_hotkey": LISTEN_OPTIONS, "music_hotkey": MUSIC_OPTIONS}
+    if name in choices:
+        return any(value == key for key, _text in choices[name])
+    if name == "ui_size":
+        return value in UI_SIZES
+    if name == "island_pos":
+        return value is None or (isinstance(value, list) and len(value) == 2 and all(isinstance(v, (int, float)) for v in value))
+    return isinstance(value, bool)
+
+
 def _load_vixie_settings():
     data = dict(DEFAULT_VIXIE_SETTINGS)
     try:
         if VIXIE_SETTINGS_PATH.exists():
             raw = _vixie_json.loads(VIXIE_SETTINGS_PATH.read_text(encoding="utf-8"))
             if isinstance(raw, dict):
-                data.update({k: raw[k] for k in DEFAULT_VIXIE_SETTINGS if k in raw})
+                data.update({k: raw[k] for k in DEFAULT_VIXIE_SETTINGS if k in raw and _makes_sense(k, raw[k])})
     except Exception:
         pass
     return data
@@ -2488,7 +2624,9 @@ def _load_vixie_settings():
 def _save_vixie_settings(data):
     try:
         VIXIE_SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
-        VIXIE_SETTINGS_PATH.write_text(_vixie_json.dumps(data, indent=2), encoding="utf-8")
+        part = VIXIE_SETTINGS_PATH.with_suffix(".part")  # a power cut must not leave half a file
+        part.write_text(_vixie_json.dumps(data, indent=2), encoding="utf-8")
+        os.replace(part, VIXIE_SETTINGS_PATH)
     except Exception as e:
         print(f"[Settings] Save failed: {e}")
 
@@ -3897,6 +4035,7 @@ if __name__ == "__main__":
     if not IN_STORE:  # a Store app already has one
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("vixie.dictation")
     sys.excepthook = _note_error
+    threading.excepthook = lambda a: _note_error(a.exc_type, a.exc_value, a.exc_traceback)  # these were lost before
     app = QApplication([])
     app.setApplicationName('vixie')
     app._vixie_show_event = _show_event
