@@ -1,3 +1,6 @@
+# vixie. Copyright (C) 2026 Vivek Chandarana <https://vivekchandarana.in>
+# SPDX-License-Identifier: GPL-3.0-only
+# This notice must be preserved in all copies and modified versions. Additional terms: see NOTICE.
 """vixie UI kit: live GPU liquid glass, Geist Pixel type, dot-matrix icons and controls.
 
 The glass is one fragment shader shared by the floating bubble, the main panel and dialogs:

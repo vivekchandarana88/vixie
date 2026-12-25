@@ -1,3 +1,6 @@
+# vixie. Copyright (C) 2026 Vivek Chandarana <https://vivekchandarana.in>
+# SPDX-License-Identifier: GPL-3.0-only
+# This notice must be preserved in all copies and modified versions. Additional terms: see NOTICE.
 """What kind of moment a game shows: driving, aiming, on foot, a sword in the hand, a menu ...
 
 A small picture recogniser (the image half of TinyCLIP, Microsoft, MIT licence) on numpy alone. It gets one tiny

@@ -1,3 +1,6 @@
+# vixie. Copyright (C) 2026 Vivek Chandarana <https://vivekchandarana.in>
+# SPDX-License-Identifier: GPL-3.0-only
+# This notice must be preserved in all copies and modified versions. Additional terms: see NOTICE.
 """Videos, films and podcasts: what is being watched, and what happens in it.
 
 vixie looks at three things: which program makes the sound, what the title of its window says, and what it sounds like.

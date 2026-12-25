@@ -1,5 +1,10 @@
 # What is new
 
+## 1.9.2
+
+- The name at the top of the window now carries its trademark sign.
+- The license terms are clearer: the code stays open under the GNU GPL 3, and the new file `NOTICE` explains how to credit vixie, and that the name, the logo and the character are not part of the license.
+
 ## 1.9.1
 
 - **The partner changes with you, in about a second.** Pause a film, close it or leave a game, and the partner is with you again at once. After a paused film it used to sit there with its popcorn for up to 100 seconds. Every change between Music, Videos, Games and Free time is faster now.

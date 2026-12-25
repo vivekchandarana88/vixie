@@ -1,3 +1,6 @@
+# vixie. Copyright (C) 2026 Vivek Chandarana <https://vivekchandarana.in>
+# SPDX-License-Identifier: GPL-3.0-only
+# This notice must be preserved in all copies and modified versions. Additional terms: see NOTICE.
 """Playing along in games: which game is in front, and what is happening in it.
 
 It only uses what Windows tells every program: the name of the window in front, the sound the computer plays and

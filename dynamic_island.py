@@ -1,3 +1,6 @@
+# vixie. Copyright (C) 2026 Vivek Chandarana <https://vivekchandarana.in>
+# SPDX-License-Identifier: GPL-3.0-only
+# This notice must be preserved in all copies and modified versions. Additional terms: see NOTICE.
 import os
 import io
 import glob
@@ -2904,6 +2907,30 @@ def _label(text, px=13, alpha=240):
     return lbl
 
 
+class _BrandName(QWidget):
+    """The name, with a small trademark sign that ends at the top of its letters."""
+    SIZE, SIGN = 24, 13
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        name = QFontMetricsF(pixel_font(self.SIZE, True))
+        self.setFixedSize(math.ceil(name.horizontalAdvance("vixie") + ui(self.SIGN * 1.4)), math.ceil(name.height()))
+        self.setAccessibleName("vixie")
+
+    def paintEvent(self, _ev):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        name, sign = pixel_font(self.SIZE, True), pixel_font(self.SIGN, True)
+        big, small = QFontMetricsF(name), QFontMetricsF(sign)
+        base = big.ascent()
+        p.setFont(name)
+        p.setPen(QColor(255, 255, 255, 240))
+        p.drawText(QPointF(0, base), "vixie")
+        p.setFont(sign)
+        p.setPen(QColor(255, 255, 255, 190))
+        p.drawText(QPointF(big.horizontalAdvance("vixie") + ui(1), base + big.tightBoundingRect("i").top() - small.tightBoundingRect("™").top()), "™")
+
+
 class _VixieWaveDeck(QWidget):
     """Large dot-matrix equaliser driven by the real microphone spectrum."""
     def __init__(self, island, parent=None):
@@ -3437,7 +3464,7 @@ class _VixieSettingsWindow(LiquidWindow):
         h.addSpacing(ui(17 * 3 + 7))  # the robot stands here
         names = _QVBoxLayout()
         names.setSpacing(ui(1))
-        names.addWidget(_label("vixie", 24))
+        names.addWidget(_BrandName())
         row = _QHBoxLayout()
         row.setSpacing(ui(5))
         self.status_dot = _StatusDot()

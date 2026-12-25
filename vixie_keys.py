@@ -1,3 +1,6 @@
+# vixie. Copyright (C) 2026 Vivek Chandarana <https://vivekchandarana.in>
+# SPDX-License-Identifier: GPL-3.0-only
+# This notice must be preserved in all copies and modified versions. Additional terms: see NOTICE.
 """What each key press means to vixie. No Windows calls in here, so every situation can be tested.
 
 The main idea: hold one key (Alt), then press another. That works in every app, also in the middle of typing,

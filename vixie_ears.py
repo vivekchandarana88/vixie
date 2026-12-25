@@ -1,3 +1,6 @@
+# vixie. Copyright (C) 2026 Vivek Chandarana <https://vivekchandarana.in>
+# SPDX-License-Identifier: GPL-3.0-only
+# This notice must be preserved in all copies and modified versions. Additional terms: see NOTICE.
 """Recognises singing, instruments and the sounds of games with YAMNet, Google's small sound classifier.
 
 Runs fully on this computer, on plain numpy: the network is a stack of 27 simple convolutions, so it needs

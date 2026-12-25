@@ -1,3 +1,6 @@
+# vixie. Copyright (C) 2026 Vivek Chandarana <https://vivekchandarana.in>
+# SPDX-License-Identifier: GPL-3.0-only
+# This notice must be preserved in all copies and modified versions. Additional terms: see NOTICE.
 """Listens to what the computer is playing (never the microphone) so vixie can dance to it.
 
 While nothing plays it only reads Windows' own volume meter twice a second. The sound itself is opened

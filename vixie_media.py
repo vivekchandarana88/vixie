@@ -1,3 +1,6 @@
+# vixie. Copyright (C) 2026 Vivek Chandarana <https://vivekchandarana.in>
+# SPDX-License-Identifier: GPL-3.0-only
+# This notice must be preserved in all copies and modified versions. Additional terms: see NOTICE.
 """What players say about themselves: "I am playing" or "I am paused".
 
 Chrome, Edge, Spotify, Netflix, the Windows players and many others tell Windows, so that the media keys work. It is the

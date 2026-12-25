@@ -1,5 +1,5 @@
 <p align="center"><img src="vixie_icon.png" width="96" alt="vixie icon"></p>
-<h1 align="center">vixie</h1>
+<h1 align="center">vixie<sup><sub>™</sub></sup></h1>
 <p align="center">You speak, and clean text appears where your cursor is.<br>A small dictation app for Windows, made of live liquid glass, with a pixel robot that keeps you company.</p>
 <p align="center"><a href="https://github.com/vivekchandarana88/vixie/releases/latest"><b>Download for Windows</b></a></p>
 <p align="center"><a href="#you-speak-vixie-types">Speaking</a> · <a href="#the-partner">The partner</a> · <a href="#install">Install</a> · <a href="#shortcuts">Shortcuts</a> · <a href="#your-privacy">Privacy</a></p>
@@ -210,6 +210,14 @@ python -m venv .venv
 
 ## Made by
 
-Designed by [Vivek Chandarana](https://vivekchandarana.in), built with [Claude Code](https://claude.com/claude-code).
+Concept, design and character by [Vivek Chandarana](https://vivekchandarana.in). Built with [Claude Code](https://claude.com/claude-code). First released on 24 December 2026.
 
-vixie is free software under the [GNU GPL 3](LICENSE). It stands on the work of others, listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+## License
+
+Copyright © 2026 Vivek Chandarana. vixie is released under the [GNU General Public License 3.0](LICENSE), with the additional terms in [NOTICE](NOTICE). You are free to use, study, modify and distribute it under these conditions:
+
+- **Attribution.** Retain all copyright notices and credit the original work: "Based on vixie by Vivek Chandarana", with a link to this repository.
+- **Modified versions.** Mark them clearly as modified and release them under the same license.
+- **Name and logo.** The license does not cover the vixie name, logo or character. Modified versions require their own name and icon.
+
+vixie is a trademark of Vivek Chandarana. Third-party components are listed in [THIRD_PARTY.md](THIRD_PARTY.md).

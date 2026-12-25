@@ -1,3 +1,6 @@
+# vixie. Copyright (C) 2026 Vivek Chandarana <https://vivekchandarana.in>
+# SPDX-License-Identifier: GPL-3.0-only
+# This notice must be preserved in all copies and modified versions. Additional terms: see NOTICE.
 """The small sounds of the character and of the buttons, the same as on the website. Made here from numbers, no files.
 
 Nothing is opened until the first sound, and the speaker is let go again a few seconds after the last one.
