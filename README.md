@@ -7,10 +7,11 @@
 
 ## What it does
 
-- **Dictate anywhere.** Press Esc twice, press Space, speak, press Space again. vixie writes what you meant, without the "um" and the "sorry, I mean", and pastes it into the app you are using.
+- **Dictate anywhere.** Hold Alt and press Space, speak, then press Alt and Space again. vixie writes what you meant, without the "um" and the "sorry, I mean", and pastes it into the app you are using.
 - **English, Hindi and Gujarati**, mixed the way people really talk. Hinglish and Gujlish are written in Latin letters.
 - **An island that stays out of the way** at the top of your screen, and a panel with your transcript, the raw text and a short history.
-- **A music partner.** When something plays, a pixel robot dances to the beat. It hears whether someone sings and which instrument leads, then picks up the microphone, guitar, drums, keys or DJ desk.
+- **A music partner.** When something plays, a pixel robot dances to the beat. It hears whether someone sings and which instrument leads, then picks up the microphone, guitar, drums, keys or DJ desk. Without music it keeps you company: it watches your mouse, gets bored, has a cookie or falls asleep.
+- **A character you can play with.** Click the robot and it laughs, dances or falls in love. Click it too often and it gets angry. See [what it does](#the-robot).
 
 ![The robot playing guitar, drums, keys and DJ desk, singing and jumping](docs/music-partner.gif)
 
@@ -27,17 +28,34 @@ vixie tells you when a new version is out. **Settings → Check for updates** in
 
 Some Windows 11 computers only run apps from publishers that Microsoft already knows. vixie is not signed yet, so it is blocked there, and Windows [has no way to allow a single app](https://support.microsoft.com/kb/5008908). You can wait for a signed version, or turn Smart App Control off for the whole computer in **Windows Security → App & browser control**. That lowers the protection against every unknown app, not only for vixie, so please do it only if you are comfortable with that.
 
+## The robot
+
+| When | What it does |
+|---|---|
+| Music plays | Plays the instrument that leads, sings along, or jumps to the beat |
+| No music | Watches your mouse. Now and then, at random, it looks around, yawns, eats a cookie, drinks tea, laughs, sneezes, whistles, dances or plays something for itself |
+| You click it | It is happy: it laughs, dances, plays or falls in love |
+| Five quick clicks | It gets angry |
+| You rush at it with the mouse | It gets a fright |
+| You are away for some minutes | It sleeps, and wakes with a start when you come back |
+| You drag it | A cross appears below it. Let go there and it is gone |
+| vixie listens or thinks | The robot in the window listens and thinks along |
+
+Every movement has a small sound. **Settings → Sounds** turns them all off. They are never heard over your music, and not while another program uses the microphone, so your meetings stay quiet.
+
 ## Shortcuts
 
 | Key | What happens |
 |---|---|
+| Alt + Space | Start and stop listening, in every app, also while you type |
+| Alt + Esc | Show or hide the island |
+| Alt + Backspace | Music partner on or off. Dragging it onto the cross works too |
 | Esc, Esc | Show the island |
 | Space | Start and stop listening, while the island or panel is open |
 | Tab | Next language |
 | Esc | Cancel or hide |
-| Backspace, Backspace | Music partner on or off |
 
-All but Tab and the single Esc can be changed in Settings.
+All but Tab and the single Esc can be changed under Keys, also the key you hold.
 
 ## Your privacy
 
@@ -71,7 +89,9 @@ python -m venv .venv
 
 | File | What is in it |
 |---|---|
-| `dynamic_island.py` | The app: island, panel, hotkeys, dictation |
+| `dynamic_island.py` | The app: island, panel, dictation |
+| `vixie_keys.py` | What each key press means |
+| `vixie_sounds.py` | The small sounds, made from numbers |
 | `vixie_ui.py` | Liquid glass, controls, icons, the robot |
 | `vixie_music.py` | Beat, tempo and the sound your computer plays |
 | `vixie_ears.py` | Recognises singing and instruments |

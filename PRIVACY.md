@@ -20,6 +20,8 @@ What stays on your computer
 - Recordings are kept in memory only, and are gone after the text has arrived.
 - The music partner listens to the sound your computer plays, never to the microphone. The sound is
   examined in memory. It is not stored and not sent.
+- To keep quiet in your calls, vixie looks in Windows whether another program is using the microphone right now.
+  It does not learn what is said.
 - The glass effect uses a picture of the screen area behind vixie. It stays in memory.
 - vixie notices its own shortcuts while other apps are in front. It does not record what you type.
 - The last few dictations are listed in the panel until vixie is closed.

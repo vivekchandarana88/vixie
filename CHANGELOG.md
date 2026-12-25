@@ -1,5 +1,19 @@
 # What is new
 
+## 1.7.0
+
+- **Hold Alt and press Space** to speak, and the same again to stop. It works in every app, also in the middle of typing, and the app in front never notices. Alt + Esc shows or hides the bubble.
+- All hotkeys have a page of their own, **Keys**, where you can choose another hold key or none.
+- Windows sometimes stopped telling vixie about the keyboard, and the hotkeys were dead until a restart. vixie now notices and helps itself.
+- After pasting, Space, Enter and Backspace belong to your text at once.
+- vixie waits until you let go of Alt before it pastes, and it never pastes into another window than the one you spoke to.
+- The music partner stays when the music stops: only the character, without the wave. It watches your mouse, gets bored, eats, sleeps, laughs, gets angry when you poke it too often, and now and then dances or plays for itself. You can switch that off in Settings.
+- Click the robot, in the window or on the island, and it laughs, dances or falls in love. Click it too often and it gets angry. While vixie listens and thinks it behaves as before.
+- Every movement has a small sound, and buttons too. **Settings → Sounds** turns them all off. They stay quiet while your music plays and while another program uses the microphone.
+- After "Pasted" the bubble leaves after a second. "Copied" stays 4 seconds and leaves as soon as you press Ctrl + V. After "No speech" the bubble comes back for another try.
+- Switched off and on again, the partner is back at the top centre.
+- **Alt + Backspace** calls the partner or sends it away. Or drag it: a cross appears below it, let go there and it is gone.
+
 ## 1.6.6
 
 - After an update the old vixie always closes, so the new one opens and the update is no longer offered again.

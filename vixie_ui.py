@@ -14,6 +14,7 @@ import time
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # numpy otherwise reserves ~25 MB per CPU core
 import numpy as np
+import vixie_sounds
 from PyQt6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (
     QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QLinearGradient, QOffscreenSurface, QPixmap, QRegion,
@@ -251,6 +252,16 @@ _EYES = {
     "happy": (".#.", "#.#"),
     "squeeze": ("#..", ".#.", "#.."),
     "dizzy": ("#.#", ".#.", "#.#"),
+    "angry": ("#..", "##.", "###"),
+    "love": ("#.#", "###", ".#."),
+}
+# Small signs that float up beside it, from half cells
+_SIGNS = {
+    "z": ("###", "..#", ".#.", "#..", "###"),
+    "note": (".##", ".#.", ".#.", "##.", "##."),
+    "?": ("##.", "..#", ".#.", "...", ".#."),
+    "heart": ("#.#", "###", "###", ".#."),
+    "steam": (".#.", "#.#", "..#"),
 }
 _INK = {"W": QColor(250, 250, 252), "S": QColor(200, 202, 208), "D": QColor(128, 131, 140), "K": QColor(13, 13, 16)}
 
@@ -366,6 +377,10 @@ def _paint_robot(p, feet, cell, t, mood="idle", level=0.0, look=(0.0, 0.0), lean
 
     # Eyes
     white = QColor(255, 255, 255)
+    lids = pose.lids if pose is not None else 0.0
+    if pose is not None and pose.yawn > 0.05:
+        block(6.5 - 0.7 - 0.7 * pose.yawn, 6.5 + 0.7 + 0.7 * pose.yawn, 6.2, 6.2 + 1.7 * pose.yawn, white)
+        look = (look[0], look[1] - 0.6 * pose.yawn)
     lx, ly = max(-1.0, min(1.0, look[0])), max(-1.0, min(1.0, look[1]))
     if mood == "think":
         lx, ly = math.sin(t * 2.2), -0.9
@@ -388,11 +403,12 @@ def _paint_robot(p, feet, cell, t, mood="idle", level=0.0, look=(0.0, 0.0), lean
             for y, row in enumerate(rows):
                 for x, c in enumerate(row if side < 0 else row[::-1]):
                     if c == "#":
-                        block(ex + x * u, ex + (x + 1) * u, ey + y * u, ey + (y + 1) * u, white)
+                        block(ex + x * u, ex + (x + 1) * u, ey + y * u, ey + (y + 1) * u, RED if mood == "love" else white)
     else:
         blink = mood != "held" and ((t % 3.9) < 0.13 or 0.32 < (t % 7.8) < 0.44)
         w, h = (2.3, 3.7) if mood == "held" else (1.9, 3.1 + (0.4 if mood == "listen" else 0.0))
-        h = 0.7 if blink else h
+        h = 0.7 if blink else max(0.7, h * (1.0 - lids))
+        cy += 0.9 * lids * (1.0 - (pose.yawn if pose is not None else 0.0))
         q = min(0.36, h / 3)
         for side in (-1, 1):
             ex = cx + side * 1.95
@@ -465,7 +481,31 @@ def _paint_act(block, pose, t):
     if pose.act == "drums":
         limb(lx + 0.4, ly - 0.2, lx + 5.0, ly + 0.9, _WOOD, 0.9, 6)
         limb(rx, ry - 0.2, rx + (1.6 if pose.on_cymbal else -5.0), ry + (0.0 if pose.on_cymbal else 0.9), _WOOD, 0.9, 6)
-    elif pose.act == "mic":
+    elif pose.ball is not None:
+        x, y = pose.ball
+        block(x - 0.5, x + 0.5, y - 1.0, y + 1.0, RED)
+        block(x - 1.0, x + 1.0, y - 0.5, y + 0.5, RED)
+    if pose.thing is not None:  # something to eat or drink, in front of the mouth
+        kind, x, y, left = pose.thing
+        if kind == "cookie":
+            for row, (x0, x1) in enumerate(((-1.0, 1.0), (-1.6, 1.6), (-1.6, 1.6), (-1.0, 1.0))):
+                block(x + max(x0, 1.6 - 3.2 * left), x + max(x1, 1.6 - 3.2 * left), y - 1.6 + 0.8 * row, y - 0.8 + 0.8 * row, _WOOD)
+            for dx, dy in ((0.8, -0.8), (-0.4, 0.1), (0.9, 0.7)):
+                if dx > 1.6 - 3.2 * left:
+                    block(x + dx - 0.3, x + dx + 0.3, y + dy - 0.3, y + dy + 0.3, _DARK)
+        else:  # a cup of tea
+            block(x - 1.3, x + 1.3, y - 1.4, y + 1.4, RED)
+            block(x + 1.3, x + 2.0, y - 0.8, y + 0.6, RED)
+            block(x + 1.3, x + 1.5, y - 0.4, y + 0.2, white)
+            block(x - 0.9, x + 0.9, y - 1.4, y - 1.0, _WOOD)
+    for sign, x, y, alpha in pose.signs:
+        ink, u = QColor(RED if sign == "heart" else white), 0.5
+        ink.setAlphaF(max(0.0, min(1.0, alpha)))
+        for row, dots in enumerate(_SIGNS[sign]):
+            for col, c in enumerate(dots):
+                if c == "#":
+                    block(x + col * u, x + (col + 1) * u, y + row * u, y + (row + 1) * u, ink)
+    if pose.act == "mic":
         if pose.prop > 0.3:
             block(rx - 0.8, rx + 0.8, ry - 2.6 + down * 0.4, ry - 0.9, dim)
             block(rx - 0.5, rx + 0.5, ry - 0.9, ry + 0.9, _DARK)
@@ -486,12 +526,26 @@ class Robot(QAbstractButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setAccessibleName("vixie robot")
-        self.pressed.connect(self.hop)
+        self.pressed.connect(self._poke)
+        self.life = Stage()  # the same moods as the music partner
+        self.life.say = self._say
+        self._picture = None
         self._happy_until = self._dizzy_until = 0.0
         self._shake = 0.0
         self._dir = 0
         self._speed = self._held = 0.0
         self._acc = 0.0
+
+    def _poke(self):
+        if self.mood != "idle":  # listening and thinking come first
+            self.hop()
+            return
+        self.hop(0.35)
+        self.life.next()
+
+    def _say(self, name, n, loud):
+        if self.life._touched < 7.0 and self.isVisible():  # only heard when somebody plays with it
+            vixie_sounds.play(name, n, 0.8 * loud)
 
     def hop(self, happy=1.1):
         self.lift_sp.impulse(38.0)
@@ -539,8 +593,20 @@ class Robot(QAbstractButton):
             moving |= s.moving
             s.step(dt)
         self._acc += dt
-        if moving or self.feeling(time.monotonic()) != "idle" or self._acc > 0.08:
-            self._acc = 0.0
+        now = time.monotonic()
+        feels = self.feeling(now)
+        if feels == "idle":
+            from PyQt6.QtGui import QCursor
+            at = QPointF(self.mapFromGlobal(QCursor.pos()))
+            d = (at - QPointF(self.width() / 2, self.height() / 2)) / _scale
+            last, self._mouse = getattr(self, "_mouse", d), d
+            speed = math.hypot(d.x() - last.x(), d.y() - last.y()) / max(dt, 0.008)
+            self.life.step(_Silence, dt, Around(d.x(), d.y(), 0.0 if self._speed > 1 else speed, self.underMouse(), 0.0))
+        elif self.mood != "idle":
+            self.life._set_mood("")
+        picture = self.life.picture(now) if feels == "idle" else None
+        if moving or feels != "idle" or picture != self._picture or self._acc > 0.08:
+            self._acc, self._picture = 0.0, picture
             self.update()
         return False  # repaints only itself, the glass does not need a redraw
 
@@ -550,10 +616,58 @@ class Robot(QAbstractButton):
         d = QPointF(self.mapFromGlobal(QCursor.pos())) - QPointF(self.width() / 2, self.height() / 2)
         lift = self.lift_sp.value
         p = QPainter(self)
-        draw_robot(p, QPointF(self.width() / 2, self.height() - self.cell), self.cell, now, self.feeling(now), self.level,
+        feels, life = self.feeling(now), self.life
+        if feels == "idle":
+            up = lift + life.lift.value
+            draw_robot(p, QPointF(self.width() / 2, self.height() - self.cell), self.cell, now, "music" if life.act != "rest" else "idle", life.level,
+                       tuple(life.gaze), self.lean_sp.value + life.lean.value,
+                       max(-1.0, min(1.4, self.squash_sp.value + life.squash.value - 0.5 * min(0.0, up))),
+                       (max(-2.6, min(2.6, self.knob_sp[0].value + life.knob[0].value)), max(-1.6, min(1.6, self.knob_sp[1].value + life.knob[1].value))),
+                       max(0.0, min(3.5, up)), pose=life)
+            return
+        draw_robot(p, QPointF(self.width() / 2, self.height() - self.cell), self.cell, now, feels, self.level,
                    (d.x() / 170.0, d.y() / 170.0), self.lean_sp.value,
                    max(-1.0, min(1.4, self.squash_sp.value - 0.5 * min(0.0, lift))),
                    (self.knob_sp[0].value, self.knob_sp[1].value), max(0.0, min(3.5, lift)))
+
+
+class Around:
+    """What the robot notices while no music plays, in design units."""
+    __slots__ = ("dx", "dy", "speed", "hover", "away", "carried", "danger")
+
+    def __init__(self, dx=0.0, dy=0.0, speed=0.0, hover=False, away=0.0, carried=None, danger=False):
+        self.dx, self.dy = dx, dy   # from the robot to the mouse
+        self.speed = speed          # of the mouse, per second
+        self.hover = hover
+        self.away = away            # seconds without mouse and keyboard
+        self.carried = carried      # sideways speed while it is dragged, else None
+        self.danger = danger        # held over the cross that switches it off
+
+
+class _Silence:
+    """What a robot hears that has nothing to do with music."""
+    sounding, level, bars = False, 0.0, ()
+
+
+class _OwnTune:
+    """What it plays for itself in the silence: a slow, quiet beat in the form the music arrives in."""
+    period, sure, energy, level, voice = 0.62, 0.7, 0.75, 0.42, 0.0
+    sounding, singing, talking = True, False, False
+
+    def __init__(self):
+        self.place = self.at = 0.0
+        self.lead = None
+        self.lead_note = 0
+        self.bars = [0.0] * 24
+
+    def play(self, act, dt):
+        self.lead = act
+        self.place += dt / self.period
+        self.at = time.monotonic()
+        since = self.place % 1.0
+        note = self.lead_note = int(self.place) * 7 % 8
+        self.bars = [math.exp(-since * 3.0) if i // 3 == note else 0.0 for i in range(24)]
+        return self
 
 
 class Stage:
@@ -561,8 +675,20 @@ class Stage:
 
     what it plays   is what the recogniser hears: a singer, guitar, drums, keys or electronic music
     when it moves   is the steady beat: every stroke, step and jump lands on it, the bass drum left, the snare right
-    It waves hello when music starts and goodbye when it ends, and stands still in silence.
+    It waves hello when music starts and goodbye when it ends.
+
+    Without music it keeps company, see _alone: mostly it does nothing but look at the mouse. Now and then, at
+    random, it gets bored, and rarely it plays something for itself.
     """
+    # seconds each small mood lasts, and how often it is picked
+    MOODS = {"around": (3.4, 5), "yawn": (2.3, 3), "stretch": (1.9, 2), "nod off": (6.0, 2), "tap": (3.0, 3), "wave": (1.3, 1),
+             "angry": (3.6, 2), "eat": (6.4, 3), "tea": (5.6, 2), "laugh": (2.6, 2), "love": (2.8, 1), "sneeze": (2.4, 1),
+             "whistle": (4.2, 2), "wonder": (2.8, 2)}
+    GAMES = {"ball": (6.5, 3), "guitar": (6.0, 1), "keys": (6.0, 1), "drums": (5.0, 1), "hop": (1.8, 2), "dance": (6.4, 4)}
+    JOYS = {"laugh": 4, "love": 3, "hop": 3, "dance": 3, "ball": 2, "wave": 2, "whistle": 1, "guitar": 1, "drums": 1, "keys": 1}  # when clicked
+    PAUSE = (11.0, 34.0)     # seconds of just watching between two moods
+    GAME_PAUSE = (90.0, 240.0)
+    TIRED = 150.0            # seconds without mouse and keyboard until it falls asleep
     HOLD = 2.0    # seconds an act lasts at least
     BREATH = 3.0  # seconds a singer may pause before the microphone goes away
     HELLO = 1.3   # seconds of waving
@@ -592,6 +718,22 @@ class Stage:
         self._sang = 9.0        # seconds since somebody sang
         self._reach = 0.0
         self._rng = random.Random()
+        # without music
+        self.gaze = [0.0, -0.1]
+        self.lids = self.yawn = 0.0
+        self.ball = None
+        self.signs, self.thing = [], None
+        self._pokes = []
+        self.alone = False
+        self.say = None      # called with (sound, number, loudness) at the moment of each movement
+        self._touched = 99.0 # seconds since somebody touched or frightened it
+        self._own_beat = -1
+        self.mood, self._mood_t, self._last_mood = "", 0.0, ""
+        self._pause = self._rng.uniform(*self.PAUSE)
+        self._game_in = self._rng.uniform(*self.GAME_PAUSE)
+        self._scared = self._calm = self._watched = 0.0
+        self._near = False
+        self._own = _OwnTune()
 
     # -- choosing ---------------------------------------------------------------
     def _wanted(self, h):
@@ -619,13 +761,42 @@ class Stage:
 
     def next(self):
         """Poked: show something else."""
+        if self.alone:
+            now = time.monotonic()
+            self._touched = 0.0
+            self._sound("pop")
+            self._pokes = [t for t in self._pokes if now - t < 4.0] + [now]
+            if len(self._pokes) >= 5:  # that is too much
+                self._pokes = []
+                self._set_mood("")
+                self._set_mood("angry")
+            elif self.mood != "angry":
+                before = self.mood or self._last_mood
+                names = [m for m in self.JOYS if m != before]
+                self._set_mood("")
+                self._set_mood(self._rng.choices(names, [self.JOYS[m] for m in names])[0])
+            self._scared = 0.0
+            return
         self.start(self._rng.choice([a for a in INSTRUMENTS + MOVES if a != self.act]))
         self._poked = True
 
     # -- moving -----------------------------------------------------------------
-    def step(self, h, dt):
+    def greet(self):
+        """It has just been called: wave."""
+        self._still, self._away = 0.7, 0.0
+        self._set_mood("")
+
+    def step(self, h, dt, around=None):
+        """around: what happens near it while no music plays, see Around. None: only the music matters."""
         dt = min(max(dt, 0.001), 0.05)
         self._age += dt
+        if h.sounding:
+            self._set_mood("")
+            around = None
+        self.alone = around is not None
+        if self.alone and self.mood in INSTRUMENTS:
+            h = self._own.play(self.mood, dt)
+            self._stroke()
         self.level = ease(self.level, h.level if h.sounding else 0.0, dt, 0.05)
         self.lit = [max(h.bars[i * 3:i * 3 + 4], default=0.0) for i in range(8)] if h.sounding else []
         if h.sounding:
@@ -638,6 +809,13 @@ class Stage:
         else:
             self._away += dt
             self._rest(dt)
+        if around is not None:
+            self._away = 99.0
+            self._alone(around, dt)
+        else:
+            self._look_to((self.lean.value / 2.5, -0.1), dt, 0.05)
+            self.squash.set(0.0)
+            self.lids, self.yawn, self.ball, self.signs, self.thing = ease(self.lids, 0.0, dt, 0.1), 0.0, None, [], None
         for s in (self.lift, self.squash, self.lean, self.pop, *self.knob):
             s.step(dt)
         self.prop = max(0.0, min(1.15, self.pop.value))
@@ -659,6 +837,309 @@ class Stage:
         self._goal = [[-1.6, 10.0], [14.6, 10.0]]
         if self._hello or 0.7 < self._still < 2.6:
             self._wave(self._still)  # hello through a short pause, or goodbye
+
+    # -- without music ------------------------------------------------------------
+    def _look_to(self, to, dt, tau):
+        for i in (0, 1):
+            self.gaze[i] = ease(self.gaze[i], max(-1.0, min(1.0, to[i])), dt, tau)
+
+    def _set_mood(self, mood):
+        if mood == self.mood:
+            return
+        if self.mood in INSTRUMENTS and mood not in INSTRUMENTS and self.act == self.mood:
+            self.start("rest")
+            self._still = 3.0  # no goodbye, it was only playing for itself
+        if self.mood:
+            self._last_mood = self.mood
+        self.mood, self._mood_t, self.ball, self.signs, self.thing = mood, 0.0, None, [], None
+        if mood in INSTRUMENTS:
+            self.start(mood)
+
+    def _pick(self, moods):
+        names = [m for m in moods if m != self._last_mood]
+        return self._rng.choices(names, [moods[m][1] for m in names])[0]
+
+    def _sound(self, name, n=0):
+        """Quiet when it is busy with itself, clearer when somebody plays with it."""
+        if self.say is not None:
+            self.say(name, n, 1.0 if self._touched < 7.0 else 0.4)
+
+    def _cues(self, t0, t1):
+        """The sounds of the movements between these two seconds of the mood."""
+        def each(every, first, name, last=99.0, note=None):
+            i = max(0, math.ceil((t0 - first) / every))
+            while first + i * every <= t1:
+                if t0 < first + i * every <= last:
+                    self._sound(name, note[i % len(note)] if note else i)
+                i += 1
+        m = self.mood
+        if m == "yawn":
+            each(99, 0.3, "yawn")
+        elif m == "stretch":
+            each(99, 0.1, "stretch")
+        elif m == "nod off":
+            each(99, 2.4, "breathe")
+        elif m == "tap":
+            each(1 / 2.6, 1 / 2.6, "tap", 2.9)
+        elif m == "eat":
+            each(0.92, 0.77, "crunch", 4.5)
+            each(0.33, 1.1, "chew", 5.2)
+        elif m == "tea":
+            each(99, 1.95, "sip")
+            each(99, 3.9, "ahh")
+        elif m == "laugh":
+            each(math.pi / 13, 0.12, "ha", 2.1)
+        elif m == "love":
+            each(0.9, 0.1, "pop", 2.2)
+        elif m == "angry":
+            each(0.604, 0.16, "stomp", 3.1)
+            each(0.9, 0.4, "steam", 3.0)
+        elif m == "whistle":
+            each(0.52, 0.15, "whistle", 3.8, (2, 4, 3, 5, 4, 2, 3, 0))
+        elif m == "wonder":
+            each(99, 0.3, "hm")
+        elif m == "sneeze":
+            each(99, 0.1, "sniff")
+            each(99, 1.25, "sneeze")
+        elif m == "ball":
+            each(0.72, 0.02, "catch")
+        elif m == "dance":
+            each(0.40, 0.05, "swish", 6.0)
+        elif m == "sleep":  # not all night
+            each(4.19, 2.0, "snore", 27.0)
+            each(4.19, 3.9, "breathe", 29.0)
+
+    def _stroke(self):
+        """One beat of the instrument it plays for itself."""
+        beat = int(self._own.place)
+        if beat == self._own_beat:
+            return
+        self._own_beat = beat
+        if self.act == "drums":
+            self._sound("snare" if beat % 2 else "kick")
+        elif self.act == "guitar":
+            self._sound("strum", beat // 4 % 2)
+        elif self.act == "keys":
+            self._sound("key", (self._own.lead_note + (0 if beat % 2 else 3)) % 8)
+
+    def _alone(self, a, dt):
+        """Nothing plays. a: see Around."""
+        self._touched += dt
+        if self._still < 2.7 and self.act == "rest" and self.eyes == "happy":
+            self._look_to((a.dx / 170.0, a.dy / 170.0), dt, 0.10)
+            return  # still waving goodbye or hello
+        far = math.hypot(a.dx, a.dy)
+        self._calm += dt
+        self._scared = max(0.0, self._scared - dt)
+        self._mood_t += dt
+
+        if a.carried is not None:
+            self._set_mood("")
+            self.eyes, self.yawn, self.ball, self.signs, self.thing = "squeeze" if a.danger else "held", 0.0, None, [], None
+            wag = 0.8 * math.sin(self._age * (26.0 if a.danger else 9.0))
+            self._goal = [[-2.6, 3.4 + wag], [15.6, 3.4 - wag]]
+            self.lean.set(max(-3.0, min(3.0, -a.carried / 420.0)))
+            self.squash.set(-0.4)
+            self.lids = ease(self.lids, 0.0, dt, 0.05)
+            self._look_to((0.0, 0.9 if a.danger else 0.3), dt, 0.06)
+            self._scared, self._pause = 0.0, self._rng.uniform(*self.PAUSE)
+            return
+
+        # What the mouse does comes first
+        asleep = self.mood == "sleep"
+        if asleep and a.away < 1.0:
+            self._set_mood("")
+            self._startle()
+        elif far < 95 and a.speed > 1500 and self._calm > 5.0 and self.mood not in self.GAMES:
+            self._set_mood("")
+            self._startle()
+        if a.hover:
+            self._touched = 0.0
+        if a.hover and not self._near and not self._scared:
+            self._sound("hover")
+            self.lift.impulse(16.0)
+            if self.mood and self.mood not in self.GAMES:
+                self._set_mood("")
+        self._near = a.hover
+        if a.hover:
+            self._pause = max(self._pause, 4.0)
+
+        if not self.mood:
+            self._pause -= dt
+            self._game_in -= dt
+            if a.away > self.TIRED:
+                self._set_mood("sleep")
+            elif self._pause <= 0.0:
+                self._pause = self._rng.uniform(*self.PAUSE)
+                game = self._game_in <= 0.0
+                if game:
+                    self._game_in = self._rng.uniform(*self.GAME_PAUSE)
+                self._set_mood(self._pick(self.GAMES if game else self.MOODS))
+        elif self.mood != "sleep" and self._mood_t > {**self.MOODS, **self.GAMES}[self.mood][0]:
+            self._set_mood("")
+
+        if self.mood:
+            self._cues(self._mood_t - dt, self._mood_t)
+
+        # The mouse at rest for a while is no longer interesting
+        self._watched = 0.0 if a.speed > 30 else self._watched + dt
+        dull = smooth(self._watched, 5.0, 8.0)
+        gaze, tau = [a.dx / 170.0 * (1.0 - dull), a.dy / 170.0 * (1.0 - dull)], 0.09
+        lids, sag, lean, t = 0.0, 0.0, 0.5 * max(-1.0, min(1.0, a.dx / 170.0)) if a.hover or far < 95 else 0.0, self._mood_t
+        self.yawn, self.eyes = 0.0, ""
+        left, right = [-1.6, 9.8 + 0.2 * math.sin(self._age * 2.4)], [14.6, 9.8 - 0.2 * math.sin(self._age * 2.4)]
+
+        if self.mood == "around":  # looks left, right, up: anything going on?
+            gaze = [(-0.95, 0.1), (-0.95, 0.1), (0.95, 0.0), (0.95, 0.0), (0.2, -1.0)][min(4, int(t / 0.68))]
+            lean = 0.6 * gaze[0]
+            tau = 0.07
+        elif self.mood == "yawn":
+            self.yawn = smooth(t, 0.2, 0.9) * (1.0 - smooth(t, 1.5, 2.0))
+            lids, sag = 0.15 + 0.85 * self.yawn, -0.5 * self.yawn
+            right = [11.0 + 1.0 * (1 - self.yawn), 9.8 - 2.6 * self.yawn]
+        elif self.mood == "stretch":
+            k = smooth(t, 0.0, 0.6) * (1.0 - smooth(t, 1.3, 1.8))
+            left, right = [-1.6 - 0.8 * k, 9.8 - 8.0 * k], [14.6 + 0.8 * k, 9.8 - 8.0 * k]
+            sag, lids = -0.8 * k, 0.9 * k
+        elif self.mood == "nod off":  # the eyes get heavy, the head sinks, and it wakes with a start
+            k = smooth(t, 0.3, 4.6)
+            lids, sag, lean, gaze = 0.95 * k, 0.9 * k, 1.2 * k, [0.0, 0.8 * k]
+            if t > 5.0:
+                self._set_mood("")
+                self._startle(0.7)
+        elif self.mood == "tap":  # waiting: one foot, one hand
+            q = t * 2.6 % 1.0
+            lean, lids = 0.8, 0.35
+            left = [-1.6, 9.8 - 1.1 * abs(math.sin(math.pi * q))]
+            sag, gaze = 0.18 * math.sin(math.tau * q), [-0.5, -0.7]
+        elif self.mood == "wave":
+            self._wave(t)
+            right = self._goal[1]
+        elif self.mood == "ball":  # throws a ball from hand to hand
+            n, q = int(t / 0.72), t / 0.72 % 1.0
+            x = (-2.0 + 17.0 * q) if n % 2 == 0 else (15.0 - 17.0 * q)
+            y = 7.6 - 50.0 * q * (1.0 - q)
+            self.ball = (x, y)
+            gaze, tau = [(x - 6.5) / 8.0, (y - 3.0) / 9.0], 0.04
+            catch = math.exp(-q / 0.18)
+            left = [-2.0, 8.8 + (1.0 * catch if n % 2 == 0 else 0.0)]
+            right = [15.0, 8.8 + (1.0 * catch if n % 2 else 0.0)]
+        elif self.mood == "hop":
+            if t < 1.3 and self.lift.value < 0.15 and self.lift.vel < 2.0:
+                self._sound("boing")
+                self.lift.impulse(46.0)
+                self.squash.impulse(-9.0)
+            up = min(1.0, max(0.0, self.lift.value) / 2.5)
+            self.eyes = "happy"
+            left, right = [-2.4, 8.6 - 6.0 * up], [15.4, 8.6 - 6.0 * up]
+        elif self.mood == "dance":  # sways with one arm up, then the other, a hop on every fourth step
+            q = t / 0.40
+            step, side, k = int(q), 1 if int(q) % 2 else -1, smooth(t, 0.0, 0.4) * (1.0 - smooth(t, 5.8, 6.3))
+            lean, sag = 2.2 * k * math.sin(math.pi * q), 0.55 * k * math.exp(-(q - step) / 0.25)
+            if int((t - dt) / 0.40) != step and step % 4 == 3 and k > 0.9:
+                self._sound("boing")
+                self.lift.impulse(38.0)
+            self.eyes = "happy" if step % 8 > 3 else ""
+            gaze = [0.6 * side, -0.2]
+            left, right = [-2.4, 9.4 - (6.2 * k if side < 0 else 0.0)], [15.4, 9.4 - (6.2 * k if side > 0 else 0.0)]
+        elif self.mood == "sleep":
+            breath = math.sin(self._mood_t * 1.5)
+            lids, sag, lean, gaze, tau = 1.0, 0.75 + 0.25 * breath, 1.0, [0.0, 0.7], 0.5
+            self.signs = self._rising("z", t, 3.4, 3)
+        elif self.mood in INSTRUMENTS:
+            return  # _play does the rest
+        elif self.mood == "angry":  # stamps, shakes its fists, steam comes out
+            k = smooth(t, 0.0, 0.25) * (1.0 - smooth(t, 3.1, 3.5))
+            shake = math.sin(t * 34.0) * smooth(math.sin(t * 5.2), 0.1, 0.6)
+            self.eyes, gaze = "angry" if k > 0.4 else "", [0.0, 0.25]
+            left, right = [-2.2, 9.6 - 3.4 * k + 0.5 * shake], [15.2, 9.6 - 3.4 * k - 0.5 * shake]
+            lean, sag = 0.35 * shake, 0.35 * k * max(0.0, math.sin(t * 10.4))
+            self.signs = self._rising("steam", t, 0.9, 2, x=13.0) if k > 0.4 else []
+        elif self.mood == "eat":  # five bites
+            k = smooth(t, 0.1, 0.6) * (1.0 - smooth(t, 5.4, 5.9))
+            bite, q = min(5, int(max(0.0, t - 0.7) / 0.92)), max(0.0, t - 0.7) / 0.92 % 1.0
+            near = math.exp(-((q - 0.08) / 0.12) ** 2) if t < 5.3 else 0.0
+            x, y = 9.4 + 3.6 * (1 - k) - 1.2 * near, 8.0 + 2.0 * (1 - k)
+            self.thing = ("cookie", x, y, 1.0 - 0.2 * bite) if bite < 5 and k > 0.05 else None
+            right = [x + 1.4, y + 0.8]
+            self.yawn = 0.55 * near + (0.22 * (0.5 + 0.5 * math.sin(t * 19.0)) if 0.2 < q < 0.85 and 0.8 < t < 5.4 else 0.0)
+            gaze = [0.35, 0.5]
+            self.eyes = "happy" if t > 5.4 else ""
+        elif self.mood == "tea":  # blows on it, drinks, is content
+            k = smooth(t, 0.1, 0.6) * (1.0 - smooth(t, 4.9, 5.4))
+            sip = smooth(t, 1.9, 2.4) * (1.0 - smooth(t, 3.4, 3.8))
+            x, y = 9.6 + 3.6 * (1 - k) - 1.8 * sip, 9.2 + 1.2 * (1 - k) - 1.6 * sip
+            self.thing = ("tea", x, y, 1.0) if k > 0.05 else None
+            right, gaze = [x + 2.0, y + 0.4], [0.3, 0.4]
+            self.signs = self._rising("steam", t, 1.8, 2, x=12.0, y=4.0) if sip < 0.2 and k > 0.9 else []
+            lids, sag = sip, -0.4 * sip
+            self.eyes = "happy" if t > 3.8 else ""
+        elif self.mood == "laugh":
+            k = smooth(t, 0.0, 0.2) * (1.0 - smooth(t, 2.0, 2.5))
+            ha = abs(math.sin(t * 13.0))
+            self.eyes, self.yawn = "happy", 0.75 * k * ha
+            sag, lean = 0.6 * k * ha, 0.8 * k * math.sin(t * 3.1)
+            left, right = [1.6 * k - 1.6 * (1 - k), 9.8], [11.4 * k + 14.6 * (1 - k), 9.8]  # holds its belly
+        elif self.mood == "love":
+            self.eyes, lean = "love", 0.9 * math.sin(t * 3.4)
+            left, right = [3.6, 9.4], [9.4, 9.4]
+            self.signs = self._rising("heart", t, 1.8, 2, x=13.0)
+        elif self.mood == "sneeze":
+            k = smooth(t, 0.0, 1.2)
+            if t < 1.25:
+                self.yawn, lids, sag, gaze = 0.8 * k, 0.8 * k, -0.9 * k, [0.0, -0.8 * k]
+            else:
+                q = math.exp(-(t - 1.25) / 0.22)
+                self.eyes = "squeeze" if t < 1.75 else ""
+                sag, gaze = 1.2 * q, [0.0, 0.6 * q]
+                right = [9.4 + 5.2 * (1 - q), 8.4 + 1.4 * (1 - q)]
+                if self._mood_t - dt < 1.25:
+                    self.knob[1].impulse(-30.0)
+                    self.knob[0].impulse(24.0)
+        elif self.mood == "whistle":  # looks innocent
+            self.yawn, gaze = 0.16, [0.7 * math.sin(t * 1.5), -0.8]
+            lean, sag = 1.1 * math.sin(t * 3.0), 0.2 * abs(math.sin(t * 3.0))
+            self.signs = self._rising("note", t, 1.5, 2, x=12.5)
+        elif self.mood == "wonder":
+            k = smooth(t, 0.0, 0.35) * (1.0 - smooth(t, 2.3, 2.7))
+            gaze, lean = [0.5, -0.9], 1.6 * k
+            right = [14.6 - 3.8 * k, 9.8 - 2.4 * k]
+            self.signs = [("?", 14.2, -3.0 - 0.4 * math.sin(t * 5.0), k)]
+        if self._scared:
+            self.eyes, gaze = "held", [a.dx / 120.0, a.dy / 120.0]
+            left, right = [-2.8, 6.4], [15.8, 6.4]
+            lean = -1.2 * max(-1.0, min(1.0, a.dx / 60.0))
+        elif a.hover and not self.mood:
+            self.eyes = "happy" if self._mood_t % 5.0 > 3.4 else ""
+        self._look_to(gaze, dt, tau)
+        self.lids = ease(self.lids, lids, dt, 0.12)
+        self.lean.set(max(-3.0, min(3.0, lean)))
+        self.squash.set(sag)
+        self._goal = [left, right]
+
+    @staticmethod
+    def _rising(sign, t, life, count, x=14.0, y=0.5):
+        """Signs that come up one after the other, drift away and fade."""
+        out = []
+        for i in range(count):
+            k = t / life - i / count
+            if k > 0:
+                k %= 1.0
+                out.append((sign, x + 2.6 * k + 0.5 * math.sin(k * 6.0), y - 6.5 * k, 0.9 * math.sin(math.pi * k)))
+        return out
+
+    def _startle(self, much=1.0):
+        self._scared, self._calm = 0.7 * much, 0.0
+        self._sound("startle")
+        self.lift.impulse(34.0 * much)
+        self.squash.impulse(-10.0 * much)
+
+    def picture(self, t):
+        """Changes whenever the resting robot looks different, so it is only drawn again when it has to be."""
+        blink = (t % 3.9) < 0.13 or 0.32 < (t % 7.8) < 0.44
+        flat = [self.lift.value, self.squash.value, self.lean.value, *self.gaze, self.lids, self.yawn, self.pop.value, self.knob[0].value,
+                self.knob[1].value, *self.hands[0], *self.hands[1], *(self.ball or ()), *(self.thing or ())[1:], *(v for sign in self.signs for v in sign[1:])]
+        return self.act, self.eyes, blink, self.act != "rest" and t, tuple(round(v * 12) for v in flat)
 
     def _wave(self, t):
         self._goal[1] = [16.0 + 1.3 * math.sin(t * 14.0), 3.6]
@@ -742,7 +1223,7 @@ class Stage:
 
     def draw(self, p, feet, cell, t):
         lift = self.lift.value
-        draw_robot(p, feet, cell, t, "music" if self.act != "rest" else "idle", self.level, (self.lean.value / 2.5, -0.1), self.lean.value,
+        draw_robot(p, feet, cell, t, "music" if self.act != "rest" else "idle", self.level, tuple(self.gaze), self.lean.value,
                    max(-1.0, min(1.3, self.squash.value - 0.6 * min(0.0, lift))),
                    (max(-2.6, min(2.6, self.knob[0].value)), max(-1.6, min(1.6, self.knob[1].value))),
                    max(0.0, min(5.0, lift)), pose=self)
@@ -2007,6 +2488,17 @@ def snapshot(w):
 
 
 # --------------------------------------------------------------------------- liquid windows
+class _Tick(QObject):
+    """A tiny sound when the mouse comes to a button."""
+    def eventFilter(self, o, e):
+        if e.type() == QEvent.Type.Enter and o.isEnabled():
+            vixie_sounds.play("hover", 0, 0.8)
+        return False
+
+
+_tick = _Tick()
+
+
 class LiquidWindow(QWidget):
     """Base for windows made of one liquid glass body.
 
@@ -2059,13 +2551,19 @@ class LiquidWindow(QWidget):
         self.controls.append(w)
         if hasattr(w, "pressed"):
             w.pressed.connect(self.ripple_at_cursor)
+            if not isinstance(w, Robot):
+                w.pressed.connect(lambda: vixie_sounds.play("press"))
         elif isinstance(w, QComboBox):
             w.installEventFilter(self)
+        if isinstance(w, QWidget) and (hasattr(w, "pressed") or isinstance(w, QComboBox)) and not isinstance(w, Robot):
+            w.installEventFilter(_tick)
         return w
 
     def eventFilter(self, o, e):
         if e.type() == QEvent.Type.MouseButtonPress:
             self.ripple_at_cursor()
+            if isinstance(o, QComboBox):
+                vixie_sounds.play("press")
         return super().eventFilter(o, e)
 
     def ripple_at_cursor(self, amp=1.0):

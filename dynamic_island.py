@@ -15,7 +15,9 @@ import numpy as np
 import sounddevice as sd
 import pyperclip
 
+import vixie_sounds
 import vixie_update
+from vixie_keys import DEFAULTS as KEY_DEFAULTS, HOLD_OPTIONS, LISTEN_OPTIONS, MUSIC_OPTIONS, SHOW_OPTIONS, Keys, hint as key_hint, label as key_label, options as key_options
 from vixie_update import APP_VERSION, IN_STORE, ISSUES
 
 from PyQt6.QtCore import QEasingCurve, Qt, QTimer, QRectF, QPoint, QPointF, QUrl, QVariantAnimation
@@ -25,7 +27,7 @@ from PyQt6.QtGui import (
 from PyQt6.QtWidgets import QApplication, QWidget, QMenu, QToolTip
 
 from vixie_ui import (
-    AppleSpring, INSTRUMENTS, FrameClock, GlassDeck, GlassView, LiquidWindow, PixelButton, PixelCombo, PixelToggle, RecordButton,
+    AppleSpring, Around, INSTRUMENTS, FrameClock, GlassDeck, GlassView, LiquidWindow, PixelButton, PixelCombo, PixelToggle, RecordButton,
     RED, Robot, Stage, UI_SIZES, VoiceBands, apply_capture_rule, draw_dot_wave, draw_icon, draw_robot, ease, load_pixel_font, smooth, snapshot, pixel_font,
     set_hide_from_capture, set_ui_size, ui, ui_painter, ui_rect, ui_scale,
 )
@@ -57,11 +59,14 @@ MODE_TOOLTIPS = {
 
 ARMED_AUTO_HIDE_SEC = 8.0
 HOVER_EXTEND_HIDE_SEC = 5.5
-RESULT_AUTO_HIDE_SEC = 2.6
-NOSPEECH_HIDE_SEC = 5.0
-ERROR_HIDE_SEC = 2.4
+# How long a result stays. The more there is left to do for the user, the longer.
+PASTED_SEC = 1.2      # the text is there to see, a glance is enough
+COPIED_SEC = 4.0      # still has to be pasted; goes at once when it is
+NOSPEECH_SEC = 1.4    # then the bubble comes back for another try
+AGAIN_SEC = 3.0       # that long
+AGAIN_CLICK_SEC = 5.0 # longer for those who work with the mouse, or without a hold key
+ERROR_HIDE_SEC = 4.0  # has to be read
 MAX_RECORD_SEC = 120.0
-DOUBLE_ESC_WINDOW = 0.40
 
 # Win32 constants
 user32 = ctypes.windll.user32
@@ -93,6 +98,12 @@ VK_LWIN = 0x5B
 VK_RWIN = 0x5C
 VK_V = 0x56
 LLKHF_INJECTED = 0x10
+WM_TIMER = 0x0113
+WM_HOTKEY = 0x0312
+WM_NEW_KEYS = 0x8001  # our own message: the hotkeys were changed in Settings
+VK_NOTHING = 0xE8     # a key code that no keyboard and no app uses
+OUR_KEY = 0x76697869  # marks keys that vixie itself sends
+MODIFIERS = (0xA2, 0xA3, 0xA4, 0xA5, 0xA0, 0xA1, VK_LWIN, VK_RWIN)
 INPUT_KEYBOARD = 1
 KEYEVENTF_KEYUP = 0x0002
 SRCCOPY = 0x00CC0020
@@ -136,6 +147,10 @@ user32.GetMessageW.argtypes = [ctypes.POINTER(ctypes.wintypes.MSG), ctypes.winty
 user32.GetMessageW.restype = ctypes.c_int
 user32.PostThreadMessageW.argtypes = [ctypes.wintypes.DWORD, ctypes.c_uint, ctypes.wintypes.WPARAM, ctypes.wintypes.LPARAM]
 user32.PostThreadMessageW.restype = ctypes.wintypes.BOOL
+user32.SetTimer.argtypes = [ctypes.wintypes.HWND, ctypes.c_size_t, ctypes.c_uint, ctypes.c_void_p]
+user32.SetTimer.restype = ctypes.c_size_t
+user32.RegisterHotKey.argtypes = [ctypes.wintypes.HWND, ctypes.c_int, ctypes.c_uint, ctypes.c_uint]
+user32.UnregisterHotKey.argtypes = [ctypes.wintypes.HWND, ctypes.c_int]
 user32.GetDC.argtypes = [ctypes.wintypes.HWND]
 user32.GetDC.restype = ctypes.wintypes.HDC
 user32.SetWindowPos.argtypes = [
@@ -252,6 +267,13 @@ class INPUT(ctypes.Structure):
 
 user32.SendInput.argtypes = [ctypes.c_uint, ctypes.POINTER(INPUT), ctypes.c_int]
 user32.SendInput.restype = ctypes.c_uint
+
+
+class LASTINPUTINFO(ctypes.Structure):
+    _fields_ = [("cbSize", ctypes.wintypes.UINT), ("dwTime", ctypes.wintypes.DWORD)]
+
+
+kernel32.GetTickCount.restype = ctypes.wintypes.DWORD
 
 
 class GUITHREADINFO(ctypes.Structure):
@@ -379,13 +401,30 @@ def prompt_api_key_dialog(parent=None):
     return _ApiKeyDialog(parent).exec()
 
 
-def send_ctrl_v():
-    arr = (INPUT * 4)()
-    arr[0].type = INPUT_KEYBOARD; arr[0].ki.wVk = VK_CONTROL
-    arr[1].type = INPUT_KEYBOARD; arr[1].ki.wVk = VK_V
-    arr[2].type = INPUT_KEYBOARD; arr[2].ki.wVk = VK_V; arr[2].ki.dwFlags = KEYEVENTF_KEYUP
-    arr[3].type = INPUT_KEYBOARD; arr[3].ki.wVk = VK_CONTROL; arr[3].ki.dwFlags = KEYEVENTF_KEYUP
-    user32.SendInput(4, arr, ctypes.sizeof(INPUT))
+def send_keys(*keys):
+    """Press or release keys: (key, True) is down, (key, False) is up."""
+    arr = (INPUT * len(keys))()
+    for slot, (vk, down) in zip(arr, keys):
+        slot.type = INPUT_KEYBOARD
+        slot.ki.wVk = vk
+        slot.ki.dwFlags = 0 if down else KEYEVENTF_KEYUP
+        slot.ki.dwExtraInfo = OUR_KEY
+    user32.SendInput(len(keys), arr, ctypes.sizeof(INPUT))
+
+
+def keys_down():
+    return {vk for vk in MODIFIERS if user32.GetAsyncKeyState(vk) & 0x8000}
+
+
+def send_ctrl_v(patience=1.5):
+    """Paste. A hold key that is still down would turn Ctrl+V into another shortcut, so wait for it to come up."""
+    until = time.monotonic() + patience
+    while keys_down() and time.monotonic() < until:
+        time.sleep(0.015)
+    stuck = keys_down()
+    if stuck:
+        send_keys((VK_NOTHING, True), (VK_NOTHING, False), *((vk, False) for vk in stuck))
+    send_keys((VK_CONTROL, True), (VK_V, True), (VK_V, False), (VK_CONTROL, False))
 
 
 CHAT_TEXT_KEYWORDS = (
@@ -610,27 +649,19 @@ class LiquidGlassIsland(QWidget):
         self._hook_id = None
         self._hook_tid = None
         self._hook_cb = HOOKPROC(self._ll_key_proc)
-        self._esc_down = False
-        self._swallow_esc_up = False
-        self._space_down = False
-        self._swallow_space_up = False
-        self._tab_down = False
-        self._swallow_tab_up = False
-        self._last_esc_down = 0.0
-        self._last_arm_ts = 0.0
-        self._show_hotkey = self.settings.get("show_hotkey", "double_esc")
-        self._listen_hotkey = self.settings.get("listen_hotkey", "space")
-        self._music_hotkey = self.settings.get("music_hotkey", "backspace")
-        self._music_key_down = self._swallow_music_up = False
-        self._last_music_down = 0.0
-        self._show_key_down = False
-        self._swallow_show_up = False
-        self._last_show_down = 0.0
-        self._listen_key_down = False
-        self._swallow_listen_up = False
+        self.keys = Keys(self.settings, self._key_wish)
+        self._key_clash = set()  # combinations another app has also asked Windows for
+        self._last_wish = {}
+        self._asking_key = False
+        self._after_paste = False  # the bubble came back by itself: the keyboard belongs to the text again
+        self._by_mouse = False     # this dictation was started with a click on the bubble
         self._available_update = None
         self._up_to_date = False  # the last check found nothing newer
         self._settings_win = None
+        self._cross = None      # appears while the partner is dragged: let go on it to switch the partner off
+        self._alone = False     # the partner is there without music
+        self._mouse_at = None
+        self._picture = None    # what the resting character looked like when it was last drawn
         self.panel_hot = False  # panel in front and not typing: the listen key works without the bubble
         self._hook_thread = threading.Thread(target=self._run_key_hook, daemon=True)
         self._hook_thread.start()
@@ -690,8 +721,10 @@ class LiquidGlassIsland(QWidget):
         q_act.triggered.connect(self.quit_app)
         self.menu.addAction(q_act)
 
+        vixie_sounds.set_on(self.settings.get("sounds", True))
+        self.stage.say = self._partner_sound
         self.ear.enable(self.settings.get("music_partner", True))
-        print("[vixie] Ready. Double-tap Esc -> show | Space -> listen / stop | Esc -> hide")
+        print(f"[vixie] Ready. {key_hint(self.settings)}")
 
         self.timer = QTimer(self)
         self.timer.setTimerType(Qt.TimerType.PreciseTimer)
@@ -701,9 +734,9 @@ class LiquidGlassIsland(QWidget):
 
     # ?? Win32 Flags & Live Backdrop Capture ?????????????????????????
     def _apply_settings(self):
-        self._show_hotkey = self.settings.get("show_hotkey", "double_esc")
-        self._listen_hotkey = self.settings.get("listen_hotkey", "space")
-        self._music_hotkey = self.settings.get("music_hotkey", "backspace")
+        self.keys.use(self.settings)
+        if self._hook_tid:
+            user32.PostThreadMessageW(self._hook_tid, WM_NEW_KEYS, 0, 0)
         _save_vixie_settings(self.settings)
 
     def _spot(self):
@@ -787,8 +820,14 @@ class LiquidGlassIsland(QWidget):
         self._settings_win.activateWindow()
 
     def ask_api_key(self):
+        if self._asking_key:
+            return
+        self._asking_key = True
         panel = self._settings_win if self._settings_win is not None and self._settings_win.isVisible() else None
-        answer = prompt_api_key_dialog(panel)
+        try:
+            answer = prompt_api_key_dialog(panel)
+        finally:
+            self._asking_key = False
         if answer:
             if answer == _ApiKeyDialog.REMOVED:
                 self.gemini_client = None
@@ -951,161 +990,23 @@ class LiquidGlassIsland(QWidget):
     def _ll_key_proc(self, nCode, wParam, lParam):
         if nCode == 0:
             kb = ctypes.cast(lParam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
-            if not (kb.flags & LLKHF_INJECTED):
-                vk = kb.vkCode
-                is_down = wParam in (WM_KEYDOWN, WM_SYSKEYDOWN)
-                is_up = wParam in (WM_KEYUP, WM_SYSKEYUP)
-
-                ctrl_down = bool(user32.GetAsyncKeyState(VK_CONTROL) & 0x8000)
-                alt_down = bool(user32.GetAsyncKeyState(VK_MENU) & 0x8000)
-                shift_down = bool(user32.GetAsyncKeyState(VK_SHIFT) & 0x8000)
-                win_down = bool((user32.GetAsyncKeyState(VK_LWIN) & 0x8000) or (user32.GetAsyncKeyState(VK_RWIN) & 0x8000))
-                has_mod = ctrl_down or alt_down or shift_down or win_down
-
-                show_hk = getattr(self, "_show_hotkey", "double_esc")
-                listen_hk = getattr(self, "_listen_hotkey", "space")
-
-                # Always allow single Esc to cancel listening or hide armed pill
-                if vk == VK_ESCAPE and not has_mod:
-                    if is_down and self.state == "listening":
-                        self._swallow_esc_up = True
-                        self.ui_q.put(("cancel_listen", None))
+            if kb.dwExtraInfo != OUR_KEY:
+                try:
+                    if self.keys.press(
+                            kb.vkCode, wParam in (WM_KEYDOWN, WM_SYSKEYDOWN), keys_down(), time.monotonic(), self.state,
+                            typed=not kb.flags & LLKHF_INJECTED, panel=self.panel_hot, hover=self.is_hovered,
+                            after_paste=self._after_paste, menu=self.dropdown_open):
                         return 1
-                    if is_down and self.state == "armed":
-                        self._swallow_esc_up = True
-                        self.ui_q.put(("esc_armed", None))
-                        return 1
-                    if is_up and self._swallow_esc_up:
-                        self._swallow_esc_up = False
-                        return 1
-
-                # Custom Show / Hide Pill Hotkey
-                show_match = False
-                is_double_tap_mode = True
-                if show_hk == "double_esc":
-                    show_match = (vk == VK_ESCAPE) and not has_mod
-                elif show_hk == "double_ctrl":
-                    show_match = vk in (VK_CONTROL, 0xA2, 0xA3) and not (alt_down or shift_down or win_down)
-                elif show_hk == "double_alt":
-                    show_match = vk in (VK_MENU, 0xA4, 0xA5) and not (ctrl_down or shift_down or win_down)
-                elif show_hk == "double_shift":
-                    show_match = vk in (VK_SHIFT, 0xA0, 0xA1) and not (ctrl_down or alt_down or win_down)
-                elif show_hk == "alt_space":
-                    show_match = (vk == VK_SPACE) and alt_down and not (ctrl_down or shift_down or win_down)
-                    is_double_tap_mode = False
-
-                if show_match:
-                    if is_down:
-                        if not self._show_key_down:
-                            self._show_key_down = True
-                            now = time.monotonic()
-                            if not is_double_tap_mode:
-                                if now - self._last_arm_ts > 0.30:
-                                    self._last_arm_ts = now
-                                    self._swallow_show_up = True
-                                    if self.state == "armed":
-                                        self.ui_q.put(("esc_armed", None))
-                                    elif self.state != "listening":
-                                        self.ui_q.put(("arm", None))
-                                    return 1
-                            elif self.state != "listening":
-                                if (now - self._last_show_down <= DOUBLE_ESC_WINDOW) and (now - self._last_arm_ts > 0.35):
-                                    self._last_show_down = 0.0
-                                    self._last_arm_ts = now
-                                    self._swallow_show_up = True
-                                    self.ui_q.put(("arm", None))
-                                    return 1
-                                else:
-                                    self._last_show_down = now
-                        elif self._swallow_show_up:
-                            return 1
-                    elif is_up:
-                        self._show_key_down = False
-                        if self._swallow_show_up:
-                            self._swallow_show_up = False
-                            return 1
-
-                # Music partner: press the key twice quickly to turn it on, twice again to turn it off
-                music_hk = getattr(self, "_music_hotkey", "backspace")
-                if vk == {"backspace": 0x08, "insert": 0x2D, "f6": 0x75, "f7": 0x76}.get(music_hk) and not has_mod:
-                    if is_up:
-                        self._music_key_down = False
-                        if self._swallow_music_up:
-                            self._swallow_music_up = False
-                            return 1
-                    elif self._music_key_down:  # held down: repeats are not presses
-                        if self._swallow_music_up:
-                            return 1
-                    elif self.state not in ("listening", "processing"):
-                        self._music_key_down = True
-                        now = time.monotonic()
-                        double, self._last_music_down = now - self._last_music_down <= DOUBLE_ESC_WINDOW, now
-                        if double:
-                            self._last_music_down = 0.0
-                            # Backspace and Insert belong to typing. With vixie in front they are ours; elsewhere
-                            # the key goes through untouched and only counts when no text is being edited.
-                            if (music_hk in ("f6", "f7") or self.panel_hot or self.state == "armed"
-                                    or (self.state in ("music", "note") and self.is_hovered)):
-                                self._swallow_music_up = True
-                                self.ui_q.put(("toggle_music", None))
-                                return 1
-                            self.ui_q.put(("toggle_music_if_free", None))
-                    else:
-                        self._music_key_down = True
-                elif is_down:
-                    self._last_music_down = 0.0  # another key in between: not a double press
-
-                # Custom Start / Stop Listening Hotkey
-                listen_vk_map = {
-                    "space": VK_SPACE,
-                    "enter": 0x0D,
-                    "f8": 0x77,
-                    "f9": 0x78,
-                    "f10": 0x79,
-                    "ralt": 0xA5,
-                }
-                l_vk = listen_vk_map.get(listen_hk, VK_SPACE)
-                l_mod_ok = (not (ctrl_down or shift_down or win_down)) if listen_hk == "ralt" else (not has_mod)
-
-                if vk == l_vk and l_mod_ok:
-                    if is_down:
-                        if not self._listen_key_down:
-                            self._listen_key_down = True
-                            if self.state == "armed" or (self.panel_hot and self.state not in ("listening", "processing")):
-                                self._swallow_listen_up = True
-                                self.ui_q.put(("start_listen", None))
-                                return 1
-                            elif self.state == "listening":
-                                self._swallow_listen_up = True
-                                self.ui_q.put(("stop_listen", None))
-                                return 1
-                        elif self._swallow_listen_up:
-                            return 1
-                    elif is_up:
-                        self._listen_key_down = False
-                        if self._swallow_listen_up:
-                            self._swallow_listen_up = False
-                            return 1
-
-                elif vk == VK_TAB and not has_mod and self.state in ("armed", "listening"):
-                    if is_down:
-                        if not self._tab_down:
-                            self._tab_down = True
-                            self._swallow_tab_up = True
-                            self.ui_q.put(("cycle_mode", None))
-                        return 1
-                    elif is_up:
-                        self._tab_down = False
-                        if self._swallow_tab_up:
-                            self._swallow_tab_up = False
-                            return 1
-
-                elif is_down and self.state == "armed" and not self.dropdown_open:
-                    if (0x30 <= vk <= 0x5A) or (vk == 0x0D and listen_hk != "enter"):
-                        self.ui_q.put(("dismiss", None))
-
+                except Exception as e:  # never let a mistake in here block the keyboard
+                    print(f"[Hotkey] {e}")
         return user32.CallNextHookEx(self._hook_id, nCode, wParam, lParam)
 
+    def _key_wish(self, event):
+        """Called on the keyboard thread. Everything visible happens on the UI thread."""
+        if event == "cover_alt":
+            send_keys((VK_NOTHING, True), (VK_NOTHING, False))
+        else:
+            self.ui_q.put((event, None))
 
     def _check_show_request(self):
         evt = getattr(QApplication.instance(), "_vixie_show_event", None)
@@ -1113,17 +1014,49 @@ class LiquidGlassIsland(QWidget):
             self.open_settings()
 
     def _run_key_hook(self):
+        """Two ways to notice the keys. The hook sees everything, but Windows drops it without a word when the
+        computer was too busy to answer in time, and other programs can get in front of it. So it is set anew all
+        the time, and the hold combinations are also registered with Windows, which only reports those that the
+        hook missed."""
         self._hook_tid = kernel32.GetCurrentThreadId()
-        self._hook_id = user32.SetWindowsHookExW(WH_KEYBOARD_LL, self._hook_cb, None, 0)
-        if not self._hook_id:
-            print("[Hotkey] Failed to install WH_KEYBOARD_LL hook.")
-            return
+        self._set_hook()
+        self._register_combos()
+        user32.SetTimer(None, 0, 5000, None)
         msg = ctypes.wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-            pass
+            if msg.message == WM_TIMER and time.monotonic() - self.keys.last > 1.0:
+                self._set_hook()
+            elif msg.message == WM_HOTKEY and msg.wParam < len(self._combos):
+                event, _vk = self._combos[msg.wParam]
+                if keys_down() & {0xA4, 0xA5}:
+                    self._key_wish("cover_alt")
+                self._key_wish(event)
+                self._set_hook()  # it should have been first
+            elif msg.message == WM_NEW_KEYS:
+                self._register_combos()
         if self._hook_id:
             user32.UnhookWindowsHookEx(self._hook_id)
             self._hook_id = None
+
+    def _set_hook(self):
+        old, self._hook_id = self._hook_id, user32.SetWindowsHookExW(WH_KEYBOARD_LL, self._hook_cb, None, 0)
+        if old:
+            user32.UnhookWindowsHookEx(old)
+        if not self._hook_id:
+            print("[Hotkey] Windows did not accept the keyboard hook, trying again soon")
+
+    _combos = ()
+
+    def _register_combos(self):
+        for i in range(len(self._combos)):
+            user32.UnregisterHotKey(None, i)
+        self._combos = self.keys.combos()
+        mods = {"alt": 1, "ctrl_alt": 3}.get(self.keys.hold)  # Windows can't tell left from right
+        clash = set()
+        for i, (event, vk) in enumerate(self._combos):
+            if mods and not user32.RegisterHotKey(None, i, mods | 0x4000, vk) and event != "toggle_show":
+                clash.add(event)  # Alt + Esc belongs to Windows itself, that is no clash
+        self._key_clash = clash
 
     # ?? State Machine & Liquid Morph Targets ????????????????????????
     def set_mode(self, idx):
@@ -1149,19 +1082,46 @@ class LiquidGlassIsland(QWidget):
             self.target_hwnd = fg
 
     def _music_ready(self):
-        return self.settings.get("music_partner", True) and self.ear.playing and not getattr(self, "_quitting", False)
+        """Should the partner be there? With music always; without it only to keep company, never over a film or game."""
+        if not self.settings.get("music_partner", True) or getattr(self, "_quitting", False):
+            return False
+        return self.ear.playing or (self.settings.get("music_stays", True) and not self.ear.busy_screen)
+
+    def _partner_sound(self, name, n, loud):
+        """Never over real music, and not while another program uses the microphone: it would be heard in the call."""
+        if self.state == "music" and self._alone and not vixie_sounds.in_a_call():
+            vixie_sounds.play(name, n, loud)
+
+    def set_sounds(self, on):
+        if on:
+            vixie_sounds.set_on(True)
+            vixie_sounds.play("on")
+        else:
+            vixie_sounds.set_on(False)
+        self.settings["sounds"] = bool(on)
+        self._apply_settings()
+
+    def set_music_stays(self, on):
+        self.settings["music_stays"] = bool(on)
+        self._apply_settings()
 
     def set_music_partner(self, on, show_note=False):
         self.settings["music_partner"] = bool(on)
+        self.settings["island_pos"] = None  # switched on again, it starts at the usual place, like the other bubbles
         self._apply_settings()
         self.ear.enable(on)
         self._name_menu_acts()
         if self._settings_win is not None:
             self._settings_win.sync_music()
         if show_note:
-            self._set_state("note", "Music on" if on else "Music off", auto_hide_sec=1.5)
-        elif self.state == "music" and not on:
+            vixie_sounds.play("on" if on else "off")
+        if self.state == "music" and not on:
             self._set_state("hidden")
+        elif on and self.state in ("hidden", "note") and self._music_ready():
+            self.stage.greet()
+            self._set_state("music")
+        elif show_note:
+            self._set_state("note", "Partner on" if on else "Partner off", auto_hide_sec=1.5)
 
     def _toggle_music_if_free(self, hwnd):
         if not is_typing_place(hwnd):
@@ -1169,33 +1129,102 @@ class LiquidGlassIsland(QWidget):
 
     def _music_step(self, dt):
         if self.state == "hidden" and self._music_ready():
+            if not self.isVisible():
+                self.stage.greet()
             self._set_state("music")
         elif self.state == "music" and not self._music_ready():
             self._set_state("hidden")
         self.ear.want_sound = self.state == "music"
         if self.state != "music":
             return
+        alone = not self.ear.playing
+        if alone != self._alone:
+            self._alone = alone
+            self._sync_targets()  # only the character without music, the wave opens with it
         heard = self.ear.heard
-        self.stage.step(heard, dt)
+        self.stage.step(heard, dt, self._around(dt) if alone else None)
         beat = int(heard.place)
         if beat != self._beats_seen:
             self._beats_seen = beat
-            if beat % 2 or heard.sure < 0.5 or self.stage.act in INSTRUMENTS:
+            if alone or beat % 2 or heard.sure < 0.5 or self.stage.act in INSTRUMENTS:
                 return  # only the strong beats of a dance reach the glass
             _t, feet = self._music_parts(self._current_shapes()[2])
             self._ripples = (self._ripples + [[feet.x(), feet.y(), 0.0, 0.16]])[-8:]
 
+    def _around(self, dt):
+        """What the character can notice: the mouse, and whether anybody is there."""
+        _wave, feet = self._music_parts(self._current_shapes()[2])
+        d = QPointF(self.mapFromGlobal(QCursor.pos())) / ui_scale() - feet + QPointF(0.0, 14.0)
+        now, last = QCursor.pos(), self._mouse_at
+        self._mouse_at = now
+        speed = math.hypot(now.x() - last.x(), now.y() - last.y()) / ui_scale() / max(dt, 0.008) if last is not None else 0.0
+        info = LASTINPUTINFO(ctypes.sizeof(LASTINPUTINFO), 0)
+        user32.GetLastInputInfo(ctypes.byref(info))
+        away = ((kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000.0
+        return Around(d.x(), d.y(), speed, self.is_hovered, away, self._vel[0] if self._dragging else None,
+                      self._cross is not None and self._cross.hot)
+
     @staticmethod
     def _music_parts(cap_r):
-        """Wave area and the spot the robot dances on, inside the music capsule."""
+        """Wave area and the spot the robot dances on, inside the music capsule. Alone it stands in the middle."""
         wave = QRectF(cap_r.x() + 82, cap_r.y(), cap_r.width() - 102, cap_r.height())
-        return wave, QPointF(cap_r.x() + 43, cap_r.center().y() + 16.0)
+        return wave, QPointF(cap_r.x() + min(43.0, cap_r.width() / 2), cap_r.center().y() + 16.0)
 
     def _paint_music(self, p, cap_r):
         wave, feet = self._music_parts(cap_r)
-        bars = self.ear.heard.bars  # bass on the left, treble on the right
-        draw_dot_wave(p, wave, bars, len(bars), 7, 5.0, 3.5, self.anim_t, "listen")
+        open_ = smooth(cap_r.width(), 150.0, 226.0)
+        if open_ > 0.01:
+            bars = self.ear.heard.bars  # bass on the left, treble on the right
+            before = p.opacity()
+            p.save()
+            p.setClipRect(cap_r.adjusted(80, 0, -8, 0))
+            p.setOpacity(before * open_)
+            draw_dot_wave(p, wave, bars, len(bars), 7, 5.0, 3.5, self.anim_t, "listen")
+            p.restore()
         self.stage.draw(p, feet, 1.9 * ui_scale(), self.anim_t)
+
+    # -- dragging the partner onto the cross switches it off
+    def _pill_rect(self):
+        """The visible pill in screen pixels."""
+        k, r = ui_scale(), self._current_shapes()[2]
+        return QRectF(self.x() + r.x() * k, self.y() + r.y() * k, r.width() * k, r.height() * k)
+
+    def _cross_step(self, dt):
+        cross = self._cross
+        if self._dragging:
+            if cross is None:
+                cross = self._cross = _DropCross()
+            pill = self._pill_rect()
+            c, reach = pill.center(), ui(126)
+            # It waits where the partner rests, and comes along once the partner rests somewhere else
+            far = math.hypot(c.x() - cross.goal.x(), c.y() - cross.goal.y()) > ui(170)
+            if not cross.wanted or (far and math.hypot(*self._vel) < 140):
+                screen = QApplication.screenAt(c.toPoint()) or QApplication.primaryScreen()
+                geo, rim = screen.availableGeometry(), ui(46)
+                y = c.y() + reach if c.y() + reach + rim < geo.bottom() else c.y() - reach  # above it at the very bottom
+                cross.come(QPointF(max(geo.left() + rim, min(geo.right() - rim, c.x())), y))
+            dx = max(pill.left() - cross.goal.x(), 0.0, cross.goal.x() - pill.right())
+            dy = max(pill.top() - cross.goal.y(), 0.0, cross.goal.y() - pill.bottom())
+            was, cross.hot = cross.hot, math.hypot(dx, dy) < ui(56 if cross.hot else 42)
+            if cross.hot and not was:
+                vixie_sounds.play("startle")
+        elif cross is not None and cross.wanted:
+            cross.go()
+        if cross is not None:
+            cross.step(dt)
+
+    def _throw_away(self):
+        """Let go on the cross: the partner sinks into it."""
+        goal = self._cross.goal
+        self._at[0].set(goal.x() - self.width() / 2)
+        self._at[1].set(goal.y() - ui(self.BASE_TOP_Y + 25))
+        self._cross.swallow()
+        vixie_sounds.play("off")
+        self.set_music_partner(False)
+        hold = self.settings.get("hold_key", "alt")
+        key = key_label(MUSIC_OPTIONS, self.settings.get("music_hotkey"))
+        how = f"{key} twice" if hold == "off" else f"{key_label(HOLD_OPTIONS, hold)} + {key}"
+        _show_vixie_toast(f"Partner is off. {how} brings it back", 3600)
 
     def _set_state(self, state, text="", auto_hide_sec=None):
         if state == "hidden" and self._music_ready():
@@ -1203,6 +1232,7 @@ class LiquidGlassIsland(QWidget):
         if state != self.state:
             self._keep_old_content()
         self.state = state
+        self._after_paste = False
         self.status_text = text
         self.hide_after_ts = (time.monotonic() + auto_hide_sec) if auto_hide_sec else None
         self.rec_hover = False
@@ -1256,14 +1286,16 @@ class LiquidGlassIsland(QWidget):
             self.y_sp.set(self.BASE_TOP_Y, response=0.40, damping_fraction=0.82)
             self.alpha_sp.set(1.0, response=0.22, damping_fraction=0.92)
         elif self.state == "music":
+            self._alone = not self.ear.playing
             self.merge_sp.set(1.0, response=0.46, damping_fraction=0.74)
-            self.cap_w_sp.set(234.0, response=0.46, damping_fraction=0.74)
+            self.cap_w_sp.set(76.0 if self._alone else 234.0, response=0.50, damping_fraction=0.76)
             self.cap_h_sp.set(50.0, response=0.46, damping_fraction=0.76)
             self.y_sp.set(self.BASE_TOP_Y, response=0.42, damping_fraction=0.80)
             self.alpha_sp.set(1.0, response=0.26, damping_fraction=0.92)
         elif self.state in ("pasted", "copied"):
             self.merge_sp.set(1.0, response=0.42, damping_fraction=0.78)
-            self.cap_w_sp.set(142.0, response=0.42, damping_fraction=0.78)
+            words = QFontMetricsF(pixel_font(15)).horizontalAdvance(self.status_text) / ui_scale() if len(self.status_text) > 8 else 0.0
+            self.cap_w_sp.set(max(142.0, words + 72.0), response=0.42, damping_fraction=0.78)
             self.cap_h_sp.set(48.0, response=0.42, damping_fraction=0.78)
             self.y_sp.set(self.BASE_TOP_Y, response=0.40, damping_fraction=0.82)
             self.alpha_sp.set(1.0, response=0.20, damping_fraction=0.92)
@@ -1280,8 +1312,13 @@ class LiquidGlassIsland(QWidget):
         self._capture_target_hwnd()
         self._set_state("armed", "", auto_hide_sec=ARMED_AUTO_HIDE_SEC)
 
-    def start_listening(self):
+    def start_listening(self, by_mouse=False):
+        self._by_mouse = by_mouse
         if self.is_recording or self.is_processing:
+            return
+        if self.gemini_client is None and self._gemini_ready_evt.is_set() and not self._can_work_offline():
+            self._set_state("error", "Add API key", auto_hide_sec=ERROR_HIDE_SEC)  # before speaking, not after
+            QTimer.singleShot(0, self.ask_api_key)
             return
         self._capture_target_hwnd()
         self.audio_chunks = []
@@ -1293,6 +1330,11 @@ class LiquidGlassIsland(QWidget):
         self.rec_start_ts = time.monotonic()
         self._set_state("listening", "Listening", auto_hide_sec=None)
         threading.Thread(target=self._open_mic, args=(self._rec_gen, self.audio_chunks), daemon=True).start()
+
+    @staticmethod
+    def _can_work_offline():
+        import importlib.util
+        return importlib.util.find_spec("faster_whisper") is not None
 
     def _open_mic(self, gen, chunks):
         """Opening a microphone can take a few hundred ms; doing it here keeps the bubble fluid."""
@@ -1358,7 +1400,19 @@ class LiquidGlassIsland(QWidget):
             daemon=True,
         ).start()
 
-    def _show_result_then_main(self, state, label, delay_ms=1000, main_hide_sec=5.0):
+    def _show_result(self, state, label):
+        """After speaking. With a hold key the next dictation is one press away, so the bubble leaves. Those who
+        clicked, or have no hold key, get it back: they need it for the next one."""
+        needs_bubble = self._by_mouse or self.keys.hold == "off"
+        if state == "nospeech":
+            self._show_result_then_main(state, label, round(NOSPEECH_SEC * 1000), AGAIN_CLICK_SEC if needs_bubble else AGAIN_SEC)
+        elif needs_bubble:
+            self._show_result_then_main(state, label, round((PASTED_SEC if state == "pasted" else COPIED_SEC / 2) * 1000), AGAIN_CLICK_SEC)
+        else:
+            self.is_processing = self.is_recording = False
+            self._set_state(state, label, auto_hide_sec=PASTED_SEC if state == "pasted" else COPIED_SEC)
+
+    def _show_result_then_main(self, state, label, delay_ms, main_hide_sec):
         self.is_processing = False
         self.is_recording = False
         self._result_gen = getattr(self, "_result_gen", 0) + 1
@@ -1368,11 +1422,12 @@ class LiquidGlassIsland(QWidget):
         def _back_to_main():
             if getattr(self, "_result_gen", 0) == gen and getattr(self, "state", "") == state:
                 self._set_state("armed", "", auto_hide_sec=main_hide_sec)
+                self._after_paste = True
 
         QTimer.singleShot(delay_ms, _back_to_main)
 
     def _show_nospeech_then_main(self):
-        self._show_result_then_main("nospeech", "No speech", delay_ms=1000, main_hide_sec=5.0)
+        self._show_result("nospeech", "No speech")
 
 
     def _prepare_audio(self, chunks, sr):
@@ -1455,13 +1510,15 @@ class LiquidGlassIsland(QWidget):
                 do_paste, reason = should_auto_paste(target_hwnd, self.hwnd)
             else:
                 do_paste, reason = False, "auto-paste is off"
+            if do_paste and user32.GetForegroundWindow() != target_hwnd:
+                do_paste, reason = False, "another window is in front now"  # never into the wrong chat
             print(f"[PasteCheck] paste={do_paste} | {reason}")
             if do_paste:
                 time.sleep(0.06)
                 send_ctrl_v()
                 self.ui_q.put(("done", ("pasted", "Pasted")))
             else:
-                self.ui_q.put(("done", ("copied", "Copied")))
+                self.ui_q.put(("done", ("copied", "Copied, now Ctrl + V")))
         except ImportError:  # the installed app has no offline speech model
             self.ui_q.put(("done", ("error", "No internet" if self.gemini_client is not None else "Add API key")))
         except Exception as e:
@@ -1499,6 +1556,7 @@ class LiquidGlassIsland(QWidget):
             if self._dragging or step.manhattanLength() > 6:
                 if not self._dragging:
                     self._dragging = True
+                    vixie_sounds.play("grab")
                     self.setCursor(Qt.CursorShape.ClosedHandCursor)
                     if self.dropdown_open:
                         self.toggle_dropdown()
@@ -1538,7 +1596,11 @@ class LiquidGlassIsland(QWidget):
         if dragged:
             self.setCursor(Qt.CursorShape.ArrowCursor)
             self.rec_hover = False
-            self._drop()
+            if self._cross is not None and self._cross.hot and self.state == "music":
+                self._throw_away()
+            else:
+                vixie_sounds.play("drop")
+                self._drop()
         else:
             self._click(pos)
 
@@ -1550,7 +1612,7 @@ class LiquidGlassIsland(QWidget):
                     return
         if self.state == "armed":
             if self.mic_btn_rect and self.mic_btn_rect.contains(pos):
-                self.start_listening()
+                self.start_listening(by_mouse=True)
                 return
             if self.mode_btn_rect and self.mode_btn_rect.contains(pos):
                 self.toggle_dropdown()
@@ -1567,14 +1629,36 @@ class LiquidGlassIsland(QWidget):
             return
 
     # ?? Continuous Loop ?????????????????????????????????????????????
+    def _too_soon(self, event):
+        """The same wish can arrive twice, from the hook and from Windows."""
+        now = time.monotonic()
+        last, self._last_wish[event] = self._last_wish.get(event, -9.0), now
+        return now - last < 0.25
+
     def _drain_queue(self):
         while True:
             try:
                 ev, payload = self.ui_q.get_nowait()
             except queue.Empty:
                 break
+            if ev.startswith("toggle_") and self._too_soon(ev):
+                continue
             if ev == "arm":
                 self.arm()
+            elif ev == "toggle_listen":
+                if self.is_recording:
+                    self.stop_and_process()
+                elif self.is_processing:
+                    self.splash_sp.impulse(3.0)  # heard you, still thinking
+                else:
+                    self.start_listening()
+            elif ev == "toggle_show":
+                if self.is_recording:
+                    self.cancel_listening()
+                elif self.state == "armed":
+                    self._set_state("hidden")
+                else:
+                    self.arm()
             elif ev == "esc_armed":
                 if self.dropdown_open:
                     self.toggle_dropdown()
@@ -1582,6 +1666,9 @@ class LiquidGlassIsland(QWidget):
                     self._set_state("hidden")
             elif ev == "dismiss":
                 if self.state == "armed":
+                    self._set_state("hidden")
+            elif ev == "used":  # pasted by hand: the message has done its job
+                if self.state == "copied":
                     self._set_state("hidden")
             elif ev == "start_listen":
                 self.start_listening()
@@ -1617,7 +1704,6 @@ class LiquidGlassIsland(QWidget):
             elif ev == "done":
                 self.is_processing = False
                 st, msg = payload
-                delay = RESULT_AUTO_HIDE_SEC if st in ("pasted", "copied") else (ERROR_HIDE_SEC if st == "error" else NOSPEECH_HIDE_SEC)
                 self.is_processing = False
                 if st in ("copied", "pasted"):
                     try:
@@ -1632,9 +1718,9 @@ class LiquidGlassIsland(QWidget):
                     except Exception:
                         pass
                 if st in ("nospeech", "copied", "pasted"):
-                    self._show_result_then_main(st, msg, delay_ms=1000, main_hide_sec=5.0)
+                    self._show_result(st, msg)
                 else:
-                    self._set_state(st, msg, auto_hide_sec=delay)
+                    self._set_state(st, msg, auto_hide_sec=ERROR_HIDE_SEC)
 
     def _current_shapes(self):
         """Returns twin rects, unified capsule rect, dropdown rect in widget-local logical coords."""
@@ -1705,6 +1791,8 @@ class LiquidGlassIsland(QWidget):
         self._check_show_request()
 
         if not self.isVisible() and self.state == "hidden":
+            if self._cross is not None:
+                self._cross_step(dt)
             return
 
         if self.state == "listening" and (now - self.rec_start_ts > MAX_RECORD_SEC):
@@ -1755,6 +1843,8 @@ class LiquidGlassIsland(QWidget):
                 self.splash_sp.impulse(2.8)
             elif self.state == "armed":
                 self.hide_after_ts = now + HOVER_EXTEND_HIDE_SEC
+            elif self.hide_after_ts is not None:
+                self.hide_after_ts = max(self.hide_after_ts, now + 1.0)  # somebody was reading it
 
         if (not self.is_hovered) and (not self.dropdown_open) and self.hide_after_ts is not None and now >= self.hide_after_ts:
             self.hide_after_ts = None
@@ -1785,6 +1875,10 @@ class LiquidGlassIsland(QWidget):
             self._pulse_t = self._wake_t = now
             self._ripples = (self._ripples + [[cursor_pt.x(), cursor_pt.y(), 0.0, amp]])[-8:]
         self._energy = min(1.0, self._energy * math.exp(-1.5 * dt) + dt * stroke / 900.0)
+
+        if self._dragging and self.state != "music":
+            self._press, self._dragging = None, False  # dictation started in the middle of a drag
+        self._cross_step(dt)
 
         # Decay splash spring naturally back to 0.0
         self.splash_sp.set(0.0)
@@ -1823,11 +1917,17 @@ class LiquidGlassIsland(QWidget):
         springs = (self.cap_w_sp, self.cap_h_sp, self.y_sp, self.alpha_sp, self.sep_sp, self.merge_sp, self.dd_sp,
                    self.splash_sp, self.check_sp, self.mic_hov_sp, self.mode_hov_sp, self.stop_hov_sp,
                    self.dd_hov_y_sp, self.dd_hov_a_sp, self.hold_sp, self.life_sp, *self._lag, *self._at)
-        if (self._swap < 1.0 or self.glass_view.stale or self._ripples or self._energy > 0.02 or self.is_hovered or self.state in ("listening", "processing", "music")
+        alone = self.state == "music" and self._alone
+        if (self._swap < 1.0 or self.glass_view.stale or self._ripples or self._energy > 0.02 or self.is_hovered
+                or self.state in ("listening", "processing") or (self.state == "music" and not alone)
                 or any(s.moving for s in springs) or self._was_moving):
             self._was_moving = any(s.moving for s in springs) or self.is_hovered
             self._render_glass()
+            self._picture = self.stage.picture(self.anim_t) if alone else None
             self.repaint()  # now, not after the panel has drawn
+        elif alone and self.stage.picture(self.anim_t) != self._picture:
+            self._picture = self.stage.picture(self.anim_t)
+            self.repaint()  # the character moved, the glass did not
 
     def paintEvent(self, _event):
         alpha_master = max(0.0, min(1.0, self.alpha_sp.value))
@@ -2065,6 +2165,85 @@ class LiquidGlassIsland(QWidget):
 
 
 
+class _DropCross(QWidget):
+    """A drop of glass with a cross. It comes up below the partner while that is being dragged."""
+    SIZE, DOT = 120, 52.0
+
+    def __init__(self):
+        super().__init__()
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool
+                            | Qt.WindowType.WindowDoesNotAcceptFocus | Qt.WindowType.WindowTransparentForInput)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.glass_view = GlassView(self)
+        self.goal = QPointF()
+        self.wanted = self.hot = False
+        self._at = (AppleSpring(0.0, 0.46, 0.78), AppleSpring(0.0, 0.46, 0.78))
+        self.life = AppleSpring(0.0, 0.42, 0.68)
+        self.swell = AppleSpring(0.0, 0.32, 0.50)
+        self._t = 0.0
+
+    def come(self, to):
+        self.goal = to
+        size = ui(self.SIZE)
+        for s, v in zip(self._at, (to.x() - size / 2, to.y() - size / 2)):
+            s.set(v) if self.wanted else s.snap(v)
+        if self.wanted:
+            return
+        self.wanted, self.hot = True, False
+        self.setFixedSize(size, size)
+        self.life.set(1.0, 0.42, 0.68)
+        self.swell.snap(0.0)
+        if not self.isVisible():
+            self._at[1].snap(self._at[1].value + ui(18))  # it rises a little
+            self._at[1].set(to.y() - size / 2)
+            self.move(round(self._at[0].value), round(self._at[1].value))
+            self.glass_view.prime()
+            self._draw()
+            self.show()
+            self.glass_view.start()
+
+    def go(self):
+        self.wanted = self.hot = False
+        self.life.set(0.0, 0.34, 1.0)
+
+    def swallow(self):
+        self.swell.impulse(9.0)
+        self.go()
+
+    def step(self, dt):
+        if not self.isVisible():
+            return
+        self._t += dt
+        self.swell.set(1.0 if self.hot else 0.0)
+        for s in (self.life, self.swell, *self._at):
+            s.step(dt)
+        if not self.wanted and self.life.value < 0.03:
+            self.hide()
+            self.glass_view.stop()
+            return
+        self.move(round(self._at[0].value), round(self._at[1].value))
+        self._draw()
+        self.repaint()
+
+    def _draw(self):
+        c, d = self.SIZE / 2, max(6.0, self.DOT * self.life.value + 16.0 * self.swell.value)
+        r = QRectF(c - d / 2, c - d / 2, d, d)
+        k = max(0.0, min(1.0, self.swell.value))
+        self.glass_view.render([(r, d / 2, 0.0)], [(r, 99.0, k, 0.0, k)], bevel=22.0, t=self._t, flow=0.45 + 0.6 * k)
+
+    def paintEvent(self, _e):
+        if self.glass_view.image is None:
+            return
+        k = max(0.0, min(1.0, self.life.value))
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p.setOpacity(k)
+        p.drawImage(QPointF(0, 0), self.glass_view.image)
+        p.scale(ui_scale(), ui_scale())
+        draw_icon(p, "close", QPointF(self.SIZE / 2, self.SIZE / 2), 2.2 * (k + 0.28 * self.swell.value))
+
+
 def _check_for_updates_async(island):
     """Quiet check after the start; the UI thread shows the result."""
     def _worker():
@@ -2275,33 +2454,8 @@ from PyQt6.QtWidgets import (
 
 VIXIE_SETTINGS_PATH = Path(os.getenv("APPDATA", APP_DIR)) / "vixie" / "settings.json"
 
-SHOW_HOTKEY_OPTIONS = [
-    ("double_esc", "Double Esc (Default)"),
-    ("double_ctrl", "Double Ctrl"),
-    ("double_alt", "Double Alt"),
-    ("double_shift", "Double Shift"),
-    ("alt_space", "Alt + Space"),
-]
-
-LISTEN_HOTKEY_OPTIONS = [
-    ("space", "Space (Default)"),
-    ("enter", "Enter"),
-    ("f8", "F8"),
-    ("f9", "F9"),
-    ("f10", "F10"),
-    ("ralt", "Right Alt"),
-]
-
-MUSIC_HOTKEY_OPTIONS = [
-    ("backspace", "Backspace x2 (Default)"),
-    ("f6", "F6 x2"),
-    ("f7", "F7 x2"),
-    ("insert", "Insert x2"),
-]
-
 DEFAULT_VIXIE_SETTINGS = {
-    "show_hotkey": "double_esc",
-    "listen_hotkey": "space",
+    **KEY_DEFAULTS,
     "run_in_background": True,
     "dont_ask_on_close": False,
     "auto_paste": True,
@@ -2312,7 +2466,8 @@ DEFAULT_VIXIE_SETTINGS = {
     "hide_from_capture": False,
     "check_updates": True,
     "music_partner": True,
-    "music_hotkey": "backspace",
+    "music_stays": True,
+    "sounds": True,
 }
 
 
@@ -2435,7 +2590,7 @@ class _StatusDot(QWidget):
 
 
 class _SegTabs(GlassDeck):
-    """Two-tab glass segment with a second glass pill that slides between the tabs."""
+    """Glass segment for the tabs with a second glass pill that slides between the tabs."""
     def __init__(self, labels, on_change, parent=None):
         super().__init__(parent, corner=None)
         self.refraction = 1.0
@@ -2446,7 +2601,7 @@ class _SegTabs(GlassDeck):
         lay.setSpacing(ui(2))
         self.btns = []
         for i, text in enumerate(labels):
-            b = PixelButton(text, height=32, px=13, pad=16)
+            b = PixelButton(text, height=32, px=13, pad=12)
             b.clicked.connect(lambda _c, k=i: self.on_change(k))
             lay.addWidget(b)
             self.btns.append(b)
@@ -2479,8 +2634,9 @@ class _SegThumb:
         return False
 
     def glass(self, win):
-        a, b = (QRectF(x.geometry()) for x in self.seg.btns)
-        k = self.seg.pos_sp.value
+        k, btns = self.seg.pos_sp.value, self.seg.btns
+        i = max(0, min(len(btns) - 2, int(k)))  # between these two; a little beyond the last one when it bounces
+        a, b, k = QRectF(btns[i].geometry()), QRectF(btns[i + 1].geometry()), k - i
         s = ui_scale()
         r = QRectF(a.x() + (b.x() - a.x()) * k, a.y(), a.width() + (b.width() - a.width()) * k, a.height())
         r.translate(QPointF(self.seg.mapTo(win, QPoint(0, 0))))
@@ -2763,7 +2919,10 @@ class _ApiKeyDialog(LiquidWindow):
             return self._typed()
         if not problem:
             save_gemini_api_key(self._key)
-            self._say("Connected. Press Esc twice, then Space, and speak.", "rgb(90, 230, 130)")
+            s = _load_vixie_settings()
+            self._say("Connected. " + ("Press Esc twice, then Space, and speak." if s["hold_key"] == "off" else
+                                       f"Hold {key_label(HOLD_OPTIONS, s['hold_key'])}, press {key_label(LISTEN_OPTIONS, s['listen_hotkey'])} and speak."),
+                      "rgb(90, 230, 130)")
             self.edit.setReadOnly(True)
             self.save_btn.setText("Connected")
             self.buddy.hop(1.6)
@@ -2862,11 +3021,12 @@ class _VixieSettingsWindow(LiquidWindow):
         root.setSpacing(0)
         root.addWidget(self._build_header())
         root.addSpacing(ui(14))
-        self.pages = [self._build_dictate(), self._build_settings()]
+        self.pages = [self._build_dictate(), self._build_hotkeys(), self._build_settings()]
         for pg in self.pages:
             root.addWidget(pg)
         root.addStretch(1)
-        self.pages[1 - self._tab].hide()
+        for i, pg in enumerate(self.pages):
+            pg.setVisible(i == self._tab)
         self.tabs.pos_sp.snap(self._tab)
         self.tabs.select(self._tab)
         # The robot is bigger than its slot in the header, so it can hop and lean without being cut off
@@ -2939,7 +3099,7 @@ class _VixieSettingsWindow(LiquidWindow):
         names.addStretch(1)
         names.insertStretch(0, 1)
         h.addLayout(names, 1)
-        self.tabs = self.add_control(_SegTabs(["Dictate", "Settings"], self._switch_tab))
+        self.tabs = self.add_control(_SegTabs(["Dictate", "Keys", "Settings"], self._switch_tab))
         self.controls.append(self.tabs.thumb)
         h.addWidget(self.tabs)
         mini = self.add_control(PixelButton("", "minimize", height=40, icon_pitch=2.0))
@@ -3064,7 +3224,7 @@ class _VixieSettingsWindow(LiquidWindow):
         t.viewport().installEventFilter(self)  # so touching the text ripples too
         return t
 
-    def _build_settings(self):
+    def _build_hotkeys(self):
         page = QWidget()
         v = _QVBoxLayout(page)
         v.setContentsMargins(0, 0, 0, 0)
@@ -3072,14 +3232,38 @@ class _VixieSettingsWindow(LiquidWindow):
 
         deck, d = self._deck((18, 14, 14, 14), 10)
         head = _QHBoxLayout()
-        head.addWidget(_label("Hotkeys", 16), 1)
+        head.addWidget(_label("Anywhere", 16), 1)
         reset = self.add_control(PixelButton("Reset", "refresh", height=32, icon_pitch=1.6, pad=13))
         reset.clicked.connect(self._reset_hotkeys)
         head.addWidget(reset)
         d.addLayout(head)
-        self.show_hk_combo = self._hotkey_row(d, "Show / hide bubble", SHOW_HOTKEY_OPTIONS)
-        self.listen_hk_combo = self._hotkey_row(d, "Start / stop listening", LISTEN_HOTKEY_OPTIONS)
+        self.hold_hk_combo = self._hotkey_row(d, "Hold this key")
+        self.listen_hk_combo = self._hotkey_row(d, "Start / stop listening")
+        self.show_hk_combo = self._hotkey_row(d, "Show / hide bubble")
+        self.music_hk_combo = self._hotkey_row(d, "Music partner on / off")
+        self.hk_note = _label("", 12, 175)
+        self.hk_note.setWordWrap(True)
+        self.hk_note.setFixedHeight(ui(34))
+        d.addWidget(self.hk_note)
         v.addWidget(deck)
+
+        deck, d = self._deck((18, 14, 18, 16), 9)
+        d.addWidget(_label("While the bubble is open", 16))
+        self.open_keys = {}
+        for name, text in (("listen", "Start and stop"), ("mode", "Change the language"), ("esc", "Cancel or close")):
+            row = _QHBoxLayout()
+            row.addWidget(_label(text), 1)
+            self.open_keys[name] = _label("Tab" if name == "mode" else "Esc", 13, 185)
+            row.addWidget(self.open_keys[name])
+            d.addLayout(row)
+        v.addWidget(deck)
+        return page
+
+    def _build_settings(self):
+        page = QWidget()
+        v = _QVBoxLayout(page)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(ui(10))
 
         deck, d = self._deck((18, 14, 14, 14), 12)
         d.addWidget(_label("General", 16))
@@ -3107,11 +3291,11 @@ class _VixieSettingsWindow(LiquidWindow):
         row.addWidget(self.hide_cap_toggle)
         d.addLayout(row)
         row = _QHBoxLayout()
-        self.lock_toggle = self.add_control(PixelToggle())
-        self.lock_toggle.setAccessibleName("Lock music island position")
-        self.lock_toggle.toggled.connect(self.island.set_locked)
-        row.addWidget(_label("Lock music island position"), 1)
-        row.addWidget(self.lock_toggle)
+        self.sounds_toggle = self.add_control(PixelToggle())
+        self.sounds_toggle.setAccessibleName("Sounds")
+        self.sounds_toggle.toggled.connect(self.island.set_sounds)
+        row.addWidget(_label("Sounds"), 1)
+        row.addWidget(self.sounds_toggle)
         d.addLayout(row)
         row = _QHBoxLayout()
         row.setSpacing(ui(8))
@@ -3129,7 +3313,20 @@ class _VixieSettingsWindow(LiquidWindow):
         self.music_toggle.toggled.connect(self.island.set_music_partner)
         head.addWidget(self.music_toggle)
         d.addLayout(head)
-        self.music_hk_combo = self._hotkey_row(d, "Press twice for on / off", MUSIC_HOTKEY_OPTIONS)
+        row = _QHBoxLayout()
+        self.stay_toggle = self.add_control(PixelToggle())
+        self.stay_toggle.setAccessibleName("Stay when no music plays")
+        self.stay_toggle.toggled.connect(self.island.set_music_stays)
+        row.addWidget(_label("Stay when no music plays"), 1)
+        row.addWidget(self.stay_toggle)
+        d.addLayout(row)
+        row = _QHBoxLayout()
+        self.lock_toggle = self.add_control(PixelToggle())
+        self.lock_toggle.setAccessibleName("Lock the place of the music partner")
+        self.lock_toggle.toggled.connect(self.island.set_locked)
+        row.addWidget(_label("Lock its place"), 1)
+        row.addWidget(self.lock_toggle)
+        d.addLayout(row)
         v.addWidget(deck)
 
         deck, d = self._deck((18, 14, 14, 14), 12)
@@ -3178,7 +3375,26 @@ class _VixieSettingsWindow(LiquidWindow):
         v.addLayout(row)
         return page
 
-    def _hotkey_row(self, lay, text, options):
+    def _fill_hotkeys(self):
+        """The choices depend on the hold key: with one, a single press is enough."""
+        s = self.island.settings
+        hold = s.get("hold_key", "alt")
+        with_hold = "" if hold == "off" else f"{key_label(HOLD_OPTIONS, hold)} + "
+        twice = " x2" if hold == "off" else ""
+        for combo, rows, name, before, after in (
+                (self.hold_hk_combo, HOLD_OPTIONS, "hold_key", "", ""), (self.listen_hk_combo, LISTEN_OPTIONS, "listen_hotkey", with_hold, ""),
+                (self.show_hk_combo, SHOW_OPTIONS, "show_hotkey", "", ""), (self.music_hk_combo, MUSIC_OPTIONS, "music_hotkey", with_hold, twice)):
+            was = combo.blockSignals(True)
+            combo.clear()
+            for key_id, _text in key_options(rows, hold):
+                combo.addItem(before + key_label(rows, key_id) + after, key_id)
+            missing = combo.count() - 1 if rows is SHOW_OPTIONS and hold != "off" else 0
+            at = combo.findData(s.get(name))
+            combo.setCurrentIndex(at if at >= 0 else missing)
+            combo.blockSignals(was)
+        self._update_hk_hint()
+
+    def _hotkey_row(self, lay, text, options=()):
         row = _QHBoxLayout()
         combo = self.add_control(PixelCombo(width=198, height=40, px=13))
         combo.setAccessibleName(text)
@@ -3323,9 +3539,11 @@ class _VixieSettingsWindow(LiquidWindow):
     def _switch_tab(self, idx):
         if idx == self._tab:
             return
+        old, new = self.pages[self._tab], self.pages[idx]
+        if self._page_fx is not None:  # still fading in from the last switch
+            old.setGraphicsEffect(None)
         self._tab = idx
         self.tabs.select(idx)
-        old, new = self.pages[1 - idx], self.pages[idx]
         leaving = [w for w in self.controls if isinstance(w, QWidget) and old.isAncestorOf(w)]
         self._old_page = (snapshot(old), old.mapTo(self, QPoint(0, 0)),
                           [w.glass(self) for w in leaving if hasattr(w, "glass") and w.isVisible() and w.glass_alpha > 0.01])
@@ -3377,20 +3595,27 @@ class _VixieSettingsWindow(LiquidWindow):
         super().hideEvent(event)
 
     def _update_hk_hint(self):
-        self.hk_hint_lbl.setText(
-            f"{self.show_hk_combo.currentText()} to show  •  {self.listen_hk_combo.currentText()} to dictate"
-        )
+        s = self.island.settings
+        self.hk_hint_lbl.setText(key_hint(s))
+        hold = key_label(HOLD_OPTIONS, s["hold_key"])
+        if s["hold_key"] == "off":
+            note = "Without a hold key, Space only works while the bubble is open."
+        elif "toggle_listen" in self.island._key_clash:
+            note = f"Another app uses {self.listen_hk_combo.currentText()} too. vixie answers first."
+        else:
+            note = f"Works while you type, in every app. {hold} + Esc shows or hides the bubble too."
+        self.hk_note.setText(note)
+        self.open_keys["listen"].setText(key_label(LISTEN_OPTIONS, self.island.keys.listen))
 
     def sync_from_island(self):
         s = self.island.settings
-        widgets = (self.size_combo, self.show_hk_combo, self.listen_hk_combo, self.mode_combo_main, self.bg_toggle,
-                   self.auto_paste_toggle, self.on_top_toggle, self.hide_cap_toggle, self.lock_toggle, self.music_toggle, self.music_hk_combo, self.auto_upd_toggle)
+        widgets = (self.size_combo, self.stay_toggle, self.sounds_toggle, self.mode_combo_main, self.bg_toggle,
+                   self.auto_paste_toggle, self.on_top_toggle, self.hide_cap_toggle, self.lock_toggle, self.music_toggle, self.auto_upd_toggle)
         for w in widgets:
             w.blockSignals(True)
-        self.show_hk_combo.setCurrentIndex(max(0, self.show_hk_combo.findData(s.get("show_hotkey", "double_esc"))))
-        self.listen_hk_combo.setCurrentIndex(max(0, self.listen_hk_combo.findData(s.get("listen_hotkey", "space"))))
         self.size_combo.setCurrentIndex(max(0, self.size_combo.findData(s.get("ui_size", 100))))
-        self.music_hk_combo.setCurrentIndex(max(0, self.music_hk_combo.findData(s.get("music_hotkey", "backspace"))))
+        self.sounds_toggle.setChecked(bool(s.get("sounds", True)))
+        self.stay_toggle.setChecked(bool(s.get("music_stays", True)))
         self.music_toggle.setChecked(bool(s.get("music_partner", True)))
         self.lock_toggle.setChecked(bool(s.get("music_locked", False)))
         self.auto_upd_toggle.setChecked(bool(s.get("check_updates", True)))
@@ -3402,7 +3627,7 @@ class _VixieSettingsWindow(LiquidWindow):
         for w in widgets:
             w.blockSignals(False)
 
-        self._update_hk_hint()
+        self._fill_hotkeys()
         self._rebuild_history_ui()
         self._sync_live_ui()
         avail = getattr(self.island, "_available_update", None)
@@ -3483,18 +3708,19 @@ class _VixieSettingsWindow(LiquidWindow):
         QTimer.singleShot(260, lambda pct=self.size_combo.currentData(): self.island.set_ui_size(pct))
 
     def _on_hotkeys_changed(self):
-        self.island.settings["show_hotkey"] = self.show_hk_combo.currentData()
-        self.island.settings["listen_hotkey"] = self.listen_hk_combo.currentData()
-        self.island.settings["music_hotkey"] = self.music_hk_combo.currentData()
+        for name, combo in (("hold_key", self.hold_hk_combo), ("listen_hotkey", self.listen_hk_combo),
+                            ("show_hotkey", self.show_hk_combo), ("music_hotkey", self.music_hk_combo)):
+            if combo.currentData():
+                self.island.settings[name] = combo.currentData()
+        self._save_hotkeys()
+
+    def _save_hotkeys(self):
         self.island._apply_settings()
-        self._update_hk_hint()
+        QTimer.singleShot(260, self._fill_hotkeys)  # after the list has closed, and Windows has said who else wants the key
 
     def _reset_hotkeys(self):
-        self.island.settings["show_hotkey"] = "double_esc"
-        self.island.settings["listen_hotkey"] = "space"
-        self.island.settings["music_hotkey"] = "backspace"
-        self.island._apply_settings()
-        self.sync_from_island()
+        self.island.settings.update(KEY_DEFAULTS)
+        self._save_hotkeys()
 
     def _on_mode_changed(self, idx):
         if idx >= 0 and idx != self.island.mode_idx:

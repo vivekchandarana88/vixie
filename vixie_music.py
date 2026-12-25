@@ -12,6 +12,7 @@ import time
 import uuid
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+import vixie_sounds
 import numpy as np
 
 from vixie_ears import USUAL, SoundTagger
@@ -480,7 +481,7 @@ class MusicEar:
         self.want_sound = False   # set by the UI while the robot is on stage
         self.heard = Heard()
         self._on = False
-        self._busy_screen = False
+        self.busy_screen = False
         self._deaf = set()  # ids of devices that show volume but hand out silence
         self._wake = threading.Event()
         self._thread = self._ears = None
@@ -578,13 +579,15 @@ class MusicEar:
                     outs = self._refresh(outs)
                     if src is not None and src not in outs:
                         drop_source()
-                    self._busy_screen = _fullscreen_app()
+                    self.busy_screen = _fullscreen_app()
                 playing = self._loudest(outs)
                 sound = any(o.id not in self._deaf for o in playing)
                 if real and mind is not None:
                     sound = mind.quiet < self.HUSH  # the sound itself is more honest than a meter
-                heard, silent = (heard + dt, 0.0) if sound else (0.0 if silent > 0.6 else heard, silent + dt)
-                if self._busy_screen or silent > self.STOP:
+                if not self.playing and now < vixie_sounds.busy_until:
+                    sound = None  # that was vixie itself, no music
+                heard, silent = (heard, silent) if sound is None else (heard + dt, 0.0) if sound else (0.0 if silent > 0.6 else heard, silent + dt)
+                if self.busy_screen or silent > self.STOP:
                     self.playing = False
                 elif heard > self.START:
                     self.playing = True
