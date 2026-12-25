@@ -9,13 +9,14 @@ import wave
 import math
 import queue
 import sys
+import collections
 import ctypes
 import ctypes.wintypes
 import threading
 
 from vixie_music import MusicEar, _covers_screen, _exclusive_screen  # first: it keeps numpy from reserving memory for every CPU core
 import numpy as np
-import sounddevice as sd
+import vixie_devices
 import pyperclip
 
 import vixie_games
@@ -32,7 +33,7 @@ from PyQt6.QtGui import (
 from PyQt6.QtWidgets import QApplication, QWidget, QMenu, QToolTip
 
 from vixie_ui import (
-    AppleSpring, Around, INSTRUMENTS, FrameClock, GlassDeck, GlassView, LiquidWindow, PixelButton, PixelCombo, PixelToggle, RecordButton,
+    AppleSpring, Around, INSTRUMENTS, FrameClock, GlassDeck, GlassRenderer, GlassView, LiquidWindow, PixelButton, PixelCombo, PixelToggle, RecordButton,
     RED, Robot, Stage, UI_SIZES, VoiceBands, apply_capture_rule, draw_dot_wave, draw_icon, draw_robot, ease, load_pixel_font, smooth, snapshot, pixel_font,
     capture_cost, capture_gently, set_hide_from_capture, set_ui_size, ui, ui_painter, ui_rect, ui_scale, draw_dot_road, draw_dot_scope, draw_dot_film, draw_dot_play,
 )
@@ -462,6 +463,14 @@ def keys_down():
     return {vk for vk in MODIFIERS if user32.GetAsyncKeyState(vk) & 0x8000}
 
 
+def when_pressed(ticks):
+    """The moment a key really went down, on the clock of time.monotonic(). On a busy computer vixie hears of it later,
+    and a key that is held would then look like a second press."""
+    now = time.monotonic()
+    late = (int(now * 1000) - ticks & 0xFFFFFFFF) / 1000
+    return now - late if late < 10.0 else now  # programs that send keys may write any time
+
+
 def send_ctrl_v(patience=1.5):
     """Paste. A hold key that is still down would turn Ctrl+V into another shortcut, so wait for it to come up."""
     until = time.monotonic() + patience
@@ -726,6 +735,7 @@ class LiquidGlassIsland(QWidget):
         self.panel_hot = False  # panel in front and not typing: the listen key works without the bubble
         self._hook_thread = threading.Thread(target=self._run_key_hook, daemon=True)
         self._hook_thread.start()
+        QTimer.singleShot(300, GlassRenderer.get)  # setting up the graphics card takes a moment: not at the first press
 
         # Engines
         self.gemini_client = None
@@ -789,6 +799,8 @@ class LiquidGlassIsland(QWidget):
         self.menu.addAction(q_act)
 
         vixie_sounds.set_on(self.settings.get("sounds", True))
+        for kind in vixie_devices.chosen:
+            vixie_devices.chosen[kind] = self.settings.get(kind, "")
         self.stage.say = self._partner_sound
         self.ear.enable(self.settings.get("music_partner", True))
         print(f"[vixie] Ready. {key_hint(self.settings)}")
@@ -917,6 +929,21 @@ class LiquidGlassIsland(QWidget):
                 self._init_gemini()
             if self._settings_win is not None:
                 self._settings_win._sync_live_ui()
+
+    def ask_devices(self):
+        """The window with the microphone and the speaker."""
+        if self._asking_key or self.is_recording:
+            return
+        self._asking_key = True
+        panel = self._settings_win if self._settings_win is not None and self._settings_win.isVisible() else None
+        try:
+            _DevicesDialog(self, panel).exec()
+        finally:
+            self._asking_key = False
+
+    def set_device(self, kind, name):
+        self.settings[kind] = vixie_devices.chosen[kind] = name
+        _save_vixie_settings(self.settings)
 
     def _init_tray(self):
         try:
@@ -1101,7 +1128,7 @@ class LiquidGlassIsland(QWidget):
             if kb.dwExtraInfo != OUR_KEY:
                 try:
                     if self.keys.press(
-                            kb.vkCode, wParam in (WM_KEYDOWN, WM_SYSKEYDOWN), keys_down(), time.monotonic(), self.state,
+                            kb.vkCode, wParam in (WM_KEYDOWN, WM_SYSKEYDOWN), keys_down(), when_pressed(kb.time), self.state,
                             typed=not kb.flags & LLKHF_INJECTED, panel=self.panel_hot, hover=self.is_hovered,
                             after_paste=self._after_paste, menu=self.dropdown_open):
                         return 1
@@ -1137,10 +1164,11 @@ class LiquidGlassIsland(QWidget):
             if msg.message == WM_TIMER and not self._in_game() and time.monotonic() - self.keys.last > 1.0:
                 self._set_hook()
             elif msg.message == WM_HOTKEY and msg.wParam < len(self._combos):
-                event, _vk = self._combos[msg.wParam]
+                event, vk = self._combos[msg.wParam]
                 if keys_down() & {0xA4, 0xA5}:
                     self._key_wish("cover_alt")
-                self._key_wish(event)
+                if self.keys.reported(vk, when_pressed(msg.time)):
+                    self._key_wish(event)
                 if not self._in_game():
                     self._set_hook()  # it should have been first
             elif msg.message == WM_NEW_KEYS:
@@ -1597,25 +1625,16 @@ class LiquidGlassIsland(QWidget):
         """Opening a microphone can take a few hundred ms; doing it here keeps the bubble fluid."""
         def on_audio(indata, _frames, _time_info, _status):
             chunk = indata[:, 0].copy()
+            if not chunks:
+                self.rec_start_ts = time.monotonic()  # a wireless headset needs a second or two: the clock starts with the sound
             chunks.append(chunk)
             self._last_chunk = chunk
 
-        def open_it():
-            dev_info = sd.query_devices(sd.default.device[0])
-            self.rec_sr = max(SAMPLE_RATE, int(dev_info.get("default_samplerate") or SAMPLE_RATE))
-            stream = sd.InputStream(samplerate=self.rec_sr, channels=1, dtype="float32", blocksize=1024, callback=on_audio)
-            stream.start()
-            return stream
-
         try:
             with vixie_sounds.audio_lock:
-                try:
-                    stream = open_it()
-                except Exception:  # the list of devices is from the start of vixie: look again, a headset may be new
-                    vixie_sounds.let_go()
-                    sd._terminate()
-                    sd._initialize()
-                    stream = open_it()
+                stream = vixie_devices.open_mic(on_audio)
+                if gen == self._rec_gen:
+                    self.rec_sr = int(stream.samplerate)
         except Exception as e:
             print(f"[Mic] Error: {e}")
             self.ui_q.put(("mic_error", gen))
@@ -2120,6 +2139,8 @@ class LiquidGlassIsland(QWidget):
             if len(self.audio_chunks) != self._chunks_seen:
                 self._chunks_seen, self._chunk_at = len(self.audio_chunks), now
             gone = self._chunks_seen and now - self._chunk_at > 2.0  # a headset pulled out sends nothing more
+            if not self._chunks_seen and now - self.rec_start_ts > 8.0:  # it opened, but not one sound came
+                self.ui_q.put(("mic_error", self._rec_gen))
             if gone or now - self.rec_start_ts > MAX_RECORD_SEC:
                 self.stop_and_process()
 
@@ -2806,6 +2827,9 @@ DEFAULT_VIXIE_SETTINGS = {
     "music_stays": True,
     "sounds": True,
     "games": True,
+    # "" is whatever Windows uses
+    "microphone": "",
+    "speaker": "",
 }
 
 
@@ -2818,6 +2842,8 @@ def _makes_sense(name, value):
         return any(value == key for key, _text in choices[name])
     if name == "ui_size":
         return value in UI_SIZES
+    if name in ("microphone", "speaker"):
+        return isinstance(value, str) and len(value) < 200
     if name == "island_pos":
         return value is None or (isinstance(value, list) and len(value) == 2 and all(isinstance(v, (int, float)) for v in value))
     return isinstance(value, bool)
@@ -3134,37 +3160,92 @@ class _CloseConfirmDialog(LiquidWindow):
         return self._ok
 
 
-class _ApiKeyDialog(LiquidWindow):
-    """First-run window: open the key page, paste the key, and see at once whether it works."""
+class _AskWindow(LiquidWindow):
+    """A small window in front of the others that is asked something and then leaves."""
     CORNER = 38
+    first = None  # what gets the keyboard
+
+    def init_ask(self, parent, title, w, h):
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog | Qt.WindowType.WindowStaysOnTopHint)
+        self.setWindowModality(Qt.WindowModality.ApplicationModal)
+        self.setWindowTitle(title)
+        self.init_liquid(w, h, h)
+        self._loop, self._leaving = None, False
+
+    def head(self, lay, title, text):
+        head = _QHBoxLayout()
+        head.addSpacing(ui(62))  # vixie stands here
+        names = _QVBoxLayout()
+        names.setSpacing(ui(2))
+        names.addStretch(1)
+        names.addWidget(_label(title, 22))
+        names.addWidget(_label(text, 13, 200))
+        names.addStretch(1)
+        head.addLayout(names, 1)
+        lay.addLayout(head)
+
+    def add_buddy(self):
+        self.buddy = self.add_control(Robot(self.card, 58))
+        c = self.buddy.cell
+        self.buddy.move(round(ui(24) - 3 * c), round(ui(20) + 18 * c) - self.buddy.height())
+        self.buddy.raise_()
+
+    def on_frame(self, dt):
+        self.buddy.drive(self.vel, self.held, dt)
+        return False
+
+    def _finish(self, key):
+        if self._leaving:
+            return
+        self._leaving = True
+        self._result = key
+        self.vanish(lambda: self._loop.quit() if self._loop is not None else None)
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key.Key_Escape:
+            self._finish("")
+
+    def closeEvent(self, e):
+        e.ignore()
+        self._finish("")
+
+    def exec(self):
+        from PyQt6.QtCore import QEventLoop
+        self._result = ""
+        owner = self.parentWidget()
+        if owner is not None and owner.isVisible():
+            centre = QPoint(owner.x() + owner.width() // 2, round(owner.y() + ui(owner.MARGIN + owner.h_sp.value / 2)))
+        else:
+            centre = QApplication.primaryScreen().availableGeometry().center()
+        self.move(centre.x() - self.width() // 2, centre.y() - self.height() // 2)
+        self._loop = QEventLoop()
+        self.show()
+        self.activateWindow()
+        if self.first is not None:
+            self.first.setFocus()
+        self._loop.exec()
+        self._loop = None
+        self.deleteLater()
+        return self._result
+
+
+class _ApiKeyDialog(_AskWindow):
+    """First-run window: open the key page, paste the key, and see at once whether it works."""
     KEY_PAGE = "https://aistudio.google.com/api-keys"
     REMOVED = "removed"  # exec() answers this when the user took the key back
     _checked = _pyqtSignal(str)  # "" = the key works, otherwise what is wrong
 
     def __init__(self, parent=None):
         super().__init__(parent if isinstance(parent, LiquidWindow) else None)
-        self.setWindowFlags(
-            Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog | Qt.WindowType.WindowStaysOnTopHint)
-        self.setWindowModality(Qt.WindowModality.ApplicationModal)
-        self.setWindowTitle("Connect vixie to Gemini")
-        self.init_liquid(452, 322, 322)
-        self._loop, self._key, self._unchecked = None, "", None
-        self._leaving = False
+        self.init_ask(parent, "Connect vixie to Gemini", 452, 322)
+        self._key, self._unchecked = "", None
         has_key = bool(load_gemini_api_key())
 
         lay = _QVBoxLayout(self.card)
         lay.setContentsMargins(ui(24), ui(20), ui(24), ui(20))
         lay.setSpacing(ui(12))
-        head = _QHBoxLayout()
-        head.addSpacing(ui(62))  # the robot stands here
-        names = _QVBoxLayout()
-        names.setSpacing(ui(2))
-        names.addStretch(1)
-        names.addWidget(_label("Change your Gemini key" if has_key else "Hi, I am vixie", 22))
-        names.addWidget(_label("I need a key to turn your voice into text. It is free.", 13, 200))
-        names.addStretch(1)
-        head.addLayout(names, 1)
-        lay.addLayout(head)
+        self.head(lay, "Change your Gemini key" if has_key else "Hi, I am vixie", "I need a key to turn your voice into text. It is free.")
 
         get = self.add_control(PixelButton("1. Get a free key from Google", "open", height=44, px=14, icon_pitch=1.8))
         get.setToolTip(self.KEY_PAGE)
@@ -3175,7 +3256,7 @@ class _ApiKeyDialog(LiquidWindow):
         row = _QHBoxLayout(deck)
         row.setContentsMargins(ui(16), ui(8), ui(8), ui(8))
         row.setSpacing(ui(6))
-        self.edit = _QLineEdit()
+        self.edit = self.first = _QLineEdit()
         self.edit.setFont(pixel_font(14, True))
         self.edit.setEchoMode(_QLineEdit.EchoMode.Password)
         self.edit.setPlaceholderText("2. Paste the key here")
@@ -3218,16 +3299,9 @@ class _ApiKeyDialog(LiquidWindow):
         bottom.addWidget(self.save_btn)
         lay.addLayout(bottom)
 
-        self.buddy = self.add_control(Robot(self.card, 58))
-        c = self.buddy.cell
-        self.buddy.move(round(ui(24) - 3 * c), round(ui(20) + 18 * c) - self.buddy.height())
-        self.buddy.raise_()
+        self.add_buddy()
         self._checked.connect(self._on_checked)
         self._typed()
-
-    def on_frame(self, dt):
-        self.buddy.drive(self.vel, self.held, dt)
-        return False
 
     # -- actions ------------------------------------------------------------------
     def _open_page(self):
@@ -3312,38 +3386,181 @@ class _ApiKeyDialog(LiquidWindow):
             problem = "No internet, so I could not check the key."
         self._say(problem, "rgb(255, 170, 150)")
 
-    def _finish(self, key):
-        if self._leaving:
-            return
-        self._leaving = True
-        self._result = key
-        self.vanish(lambda: self._loop.quit() if self._loop is not None else None)
 
-    def keyPressEvent(self, e):
-        if e.key() == Qt.Key.Key_Escape:
-            self._finish("")
+class _MicMeter(QWidget):
+    """Opens one microphone and shows what it hears as dots. Nothing is kept, and it closes with its window."""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedHeight(ui(58))
+        self.voice, self._last, self._gen = VoiceBands(), collections.deque(maxlen=4), 0
+        self.rate, self.problem, self.since, self.moved, self._stream = 48000, "", 0.0, False, None
 
-    def closeEvent(self, e):
-        e.ignore()
-        self._finish("")
+    def hear(self, name):
+        """name: a device, "" for the Windows default, None to stop."""
+        self._gen += 1
+        self.voice.reset()
+        self._last.clear()
+        self.problem, self.moved, self.since = "", False, time.monotonic()
+        threading.Thread(target=self._change, args=(self._gen, name), daemon=True).start()
 
-    def exec(self):
-        from PyQt6.QtCore import QEventLoop
-        self._result = ""
-        owner = self.parentWidget()
-        if owner is not None and owner.isVisible():
-            centre = QPoint(owner.x() + owner.width() // 2, round(owner.y() + ui(owner.MARGIN + owner.h_sp.value / 2)))
+    def _change(self, gen, name):
+        def on_audio(indata, _frames, _time_info, _status):
+            if gen == self._gen:
+                self._last.append(indata[:, 0].copy())
+        with vixie_sounds.audio_lock:
+            old, self._stream = self._stream, None
+            if old is not None:
+                try:
+                    old.abort()
+                    old.close()
+                except Exception:
+                    pass
+            if name is None or gen != self._gen:
+                return
+            try:
+                stream = vixie_devices.open_mic(on_audio, name)
+            except Exception as e:
+                print(f"[Mic] {e}")
+                if gen == self._gen:
+                    self.problem = "This microphone does not open. Is it connected, and may apps use it in Windows?"
+                return
+            self.rate = int(stream.samplerate)
+            self._stream = stream
+
+    def step(self, dt):
+        recent = list(self._last)
+        x = np.concatenate(recent) if recent else None
+        self.moved = self.moved or (x is not None and float(np.abs(x).max()) > 1e-6)
+        if not self.moved and not self.problem and time.monotonic() - self.since > 3.0:
+            self.problem = "No sound comes from this microphone. It may be muted, or Windows does not let apps use it."
+        elif self.moved:
+            self.problem = ""
+        self.voice.update(x, self.rate, dt)
+        self.update()
+
+    def paintEvent(self, _ev):
+        p, box, pitch = ui_painter(self), ui_rect(self), 6.4
+        cols = int((box.width() - 4) // pitch) | 1
+        if cols * pitch > box.width():
+            cols -= 2
+        draw_dot_wave(p, box, self.voice.bars, cols, 9, pitch, 4.0, time.monotonic(), "listen" if self.voice.level > 0.01 else "idle")
+
+
+class _DevicesDialog(_AskWindow):
+    """Which microphone, which speaker. Speak, and the dots move: so everybody sees at once whether it works."""
+    _listed = _pyqtSignal(object)
+    NOTE = "This only checks your microphone. Nothing is recorded or sent."
+
+    def __init__(self, island, parent=None):
+        super().__init__(parent if isinstance(parent, LiquidWindow) else None)
+        self.island = island
+        self.init_ask(parent, "Mic and speaker", 452, 452)
+        lay = _QVBoxLayout(self.card)
+        lay.setContentsMargins(ui(24), ui(20), ui(24), ui(20))
+        lay.setSpacing(ui(10))
+        self.head(lay, "Mic and speaker", "Say something. The dots move when I hear you.")
+        lay.addWidget(_label("Microphone"))
+        self.mic_combo = self.first = self.add_control(PixelCombo(width=404, height=42))
+        self.mic_combo.setAccessibleName("Microphone")
+        lay.addWidget(self.mic_combo)
+        deck = self.add_control(GlassDeck(corner=24))
+        inside = _QVBoxLayout(deck)
+        inside.setContentsMargins(ui(14), ui(6), ui(14), ui(6))
+        self.meter = _MicMeter()
+        inside.addWidget(self.meter)
+        lay.addWidget(deck)
+        lay.addWidget(_label("Speaker for my sounds"))
+        row = _QHBoxLayout()
+        row.setSpacing(ui(8))
+        self.speaker_combo = self.add_control(PixelCombo(width=322, height=42))
+        self.speaker_combo.setAccessibleName("Speaker for vixie's sounds")
+        row.addWidget(self.speaker_combo)
+        play = self.add_control(PixelButton("Play", height=42))
+        play.setToolTip("Play a sound")
+        play.clicked.connect(self._play)
+        row.addWidget(play, 1)
+        lay.addLayout(row)
+        self.note = _label(self.NOTE, 12, 200)
+        self.note.setWordWrap(True)
+        self.note.setFixedHeight(ui(34))
+        lay.addWidget(self.note)
+        lay.addStretch(1)
+        bottom = _QHBoxLayout()
+        windows = self.add_control(PixelButton("Windows settings", "open", height=38, icon_pitch=1.6))
+        windows.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("ms-settings:sound")))
+        bottom.addWidget(windows)
+        bottom.addStretch(1)
+        done = self.add_control(PixelButton("Done", height=38, pad=22))
+        done.inverted = True
+        done.clicked.connect(lambda: self._finish(""))
+        bottom.addWidget(done)
+        lay.addLayout(bottom)
+        self.add_buddy()
+        self._ready = False
+        self.combos = {vixie_devices.MIC: self.mic_combo, vixie_devices.SPEAKER: self.speaker_combo}
+        for kind, combo in self.combos.items():
+            self._fill(kind, [])
+            combo.currentIndexChanged.connect(lambda _i, k=kind: self._chosen(k))
+        self._listed.connect(self._on_listed)
+        threading.Thread(target=self._list, daemon=True).start()
+
+    def _list(self):
+        found = {}
+        try:
+            with vixie_sounds.audio_lock:
+                vixie_devices.look_again()
+                found = {kind: vixie_devices.names(kind) for kind in self.combos}
+        except Exception as e:
+            print(f"[Devices] {e}")
+        try:
+            self._listed.emit(found)
+        except RuntimeError:
+            pass  # closed meanwhile
+
+    def _fill(self, kind, found):
+        combo, now = self.combos[kind], vixie_devices.chosen[kind]
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItem("Same as Windows", "")
+        for name in found:
+            combo.addItem(name, name)
+        if now and now not in found:
+            combo.addItem(f"{now} (not connected)" if self._ready else now, now)
+        combo.setCurrentIndex(max(0, combo.findData(now)))
+        combo.blockSignals(False)
+
+    def _on_listed(self, found):
+        self._ready = True
+        for kind in self.combos:
+            self._fill(kind, found.get(kind, []))
+        if not self._leaving:
+            self.meter.hear(self.mic_combo.currentData())
+
+    def _chosen(self, kind):
+        name = self.combos[kind].currentData() or ""
+        self.island.set_device(kind, name)
+        if kind == vixie_devices.MIC:
+            self.meter.hear(name)
         else:
-            centre = QApplication.primaryScreen().availableGeometry().center()
-        self.move(centre.x() - self.width() // 2, centre.y() - self.height() // 2)
-        self._loop = QEventLoop()
-        self.show()
-        self.activateWindow()
-        self.edit.setFocus()
-        self._loop.exec()
-        self._loop = None
-        self.deleteLater()
-        return self._result
+            self._play()
+
+    def _play(self):
+        vixie_sounds.use_other_speaker()
+        vixie_sounds.play("on", loud=1.0, always=True)
+
+    def _finish(self, key):
+        if not self._leaving:
+            self.meter.hear(None)
+        super()._finish(key)
+
+    def on_frame(self, dt):
+        self.meter.step(dt)
+        text = self.meter.problem or self.NOTE
+        if self.note.text() != text:
+            self.note.setText(text)
+        self.buddy.level = self.meter.voice.level
+        super().on_frame(dt)
+        return True
 
 
 class _VixieSettingsWindow(LiquidWindow):
@@ -3688,6 +3905,9 @@ class _VixieSettingsWindow(LiquidWindow):
         api = self.add_control(PixelButton("API key", "key", height=40))
         api.clicked.connect(self.island.ask_api_key)
         row.addWidget(api, 1)
+        devices = self.add_control(PixelButton("Mic and speaker", "mic", height=40))
+        devices.clicked.connect(self.island.ask_devices)
+        row.addWidget(devices, 1)
         d.addLayout(row)
         v.addWidget(deck)
 

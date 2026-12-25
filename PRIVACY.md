@@ -22,6 +22,8 @@ What stays on your computer
 
 - Recordings are kept in memory only, and are gone after the text has arrived. Without internet vixie keeps
   the last ones for about three minutes and sends them when the connection is back.
+- While the window "Mic and speaker" is open, vixie opens the microphone to show how loud it is. That stays in memory, and
+  nothing is recorded or sent.
 - To join in with music, videos and games, vixie listens to the sound your computer plays, never to the microphone. The sound is
   examined in memory. It is not stored and not sent.
 - In games vixie looks at the name of the program in front, and in a browser at the title of the open tab, listens to the sound of the computer in the same way,

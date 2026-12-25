@@ -147,6 +147,15 @@ class Keys:
             return True
         return False
 
+    def reported(self, vk, now):
+        """Windows itself reports a press of a hotkey (see _run_key_hook). True when it is news. The key may still be
+        held: from now on it is ours, so that its repeats never count as a second press, which would stop a recording
+        half a second after it began."""
+        news = now - self._down.get(vk, -9.0) >= REPEAT
+        self._down[vk] = now
+        self._ours.add(vk)
+        return news
+
     def _new(self, vk, mods, now, state, typed, panel, hover, after_paste, menu):
         if self.hold != "off" and self._held(mods):
             for event, key in self.combos():

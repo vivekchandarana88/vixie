@@ -3147,10 +3147,13 @@ class PixelMenu(QWidget):
         self._closing = False
         fm = QFontMetricsF(self.font())
         cw, ch = combo.width() / _scale, combo.height() / _scale
-        w = max([cw] + [fm.horizontalAdvance(combo.itemText(i)) + 62 for i in range(combo.count())])
+        room_w, room_h = self.width() / _scale - 24, self.height() / _scale - 24
+        w = min(room_w, max([cw] + [fm.horizontalAdvance(combo.itemText(i)) + 62 for i in range(combo.count())]))
         o = QPointF(combo.mapTo(combo.window(), QPoint(0, 0))) / _scale
-        h = combo.count() * self.ROW + 2 * self.PAD
-        self.box = QRectF(o.x() + cw - w, o.y() + ch + 6, w, h)
+        self.rows = max(1, min(combo.count(), int((room_h - 2 * self.PAD) // self.ROW)))  # more than fit: the list scrolls
+        self.top = max(0, min(combo.count() - self.rows, combo.currentIndex() - self.rows // 2))
+        h = self.rows * self.ROW + 2 * self.PAD
+        self.box = QRectF(max(12, min(o.x() + cw - w, 12 + room_w - w)), min(o.y() + ch + 6, 12 + room_h - h), w, h)
         self._t = time.monotonic()
         self._timer = QTimer(self)
         self._timer.setTimerType(Qt.TimerType.PreciseTimer)
@@ -3184,13 +3187,19 @@ class PixelMenu(QWidget):
     def _row_at(self, pos):
         pos = pos / _scale
         if self.box.contains(pos):
-            return max(0, min(self.combo.count() - 1, int((pos.y() - self.box.y() - self.PAD) // self.ROW)))
+            return self.top + max(0, min(self.rows - 1, int((pos.y() - self.box.y() - self.PAD) // self.ROW)))
         return -1
 
     def mouseMoveEvent(self, e):
         i = self._row_at(e.position())
         if i >= 0:
             self.hover = i
+
+    def wheelEvent(self, e):
+        step = -1 if e.angleDelta().y() > 0 else 1
+        self.top = max(0, min(self.combo.count() - self.rows, self.top + step))
+        self.hover = max(self.top, min(self.top + self.rows - 1, self.hover))
+        self.update()
 
     def mousePressEvent(self, e):
         self._choose(self._row_at(e.position()))
@@ -3204,6 +3213,8 @@ class PixelMenu(QWidget):
         k = e.key()
         if k in (Qt.Key.Key_Down, Qt.Key.Key_Up):
             self.hover = (self.hover + (1 if k == Qt.Key.Key_Down else -1)) % self.combo.count()
+            self.top = max(self.hover - self.rows + 1, min(self.top, self.hover))
+            self.update()
         elif k in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
             self._choose(self.hover)
         elif k == Qt.Key.Key_Escape:
@@ -3226,17 +3237,17 @@ class PixelMenu(QWidget):
         p.setBrush(QColor(10, 10, 12, 252))
         p.drawRoundedRect(r, rad, rad)
         p.setClipRect(r)
-        hy = self.box.y() + self.PAD + self.hover_sp.value * self.ROW
+        hy = self.box.y() + self.PAD + (self.hover_sp.value - self.top) * self.ROW
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(255, 255, 255, 34))
         p.drawRoundedRect(QRectF(r.x() + self.PAD, hy, r.width() - 2 * self.PAD, self.ROW), self.ROW / 2, self.ROW / 2)
         fm = QFontMetricsF(self.font())
         p.setFont(self.font())
-        for i in range(self.combo.count()):
+        for i in range(self.top, self.top + self.rows):
             on = i == self.combo.currentIndex()
-            cy = self.box.y() + self.PAD + (i + 0.5) * self.ROW
+            cy = self.box.y() + self.PAD + (i - self.top + 0.5) * self.ROW
             p.setPen(QColor(255, 255, 255, 250 if on else 185))
-            p.drawText(QPointF(r.x() + 20, cy + fm.capHeight() / 2), self.combo.itemText(i))
+            p.drawText(QPointF(r.x() + 20, cy + fm.capHeight() / 2), fm.elidedText(self.combo.itemText(i), Qt.TextElideMode.ElideRight, r.width() - 58))
             if on:
                 draw_icon(p, "check", QPointF(r.right() - 22, cy), 1.5)
 

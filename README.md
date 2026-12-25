@@ -109,6 +109,7 @@ Don't click it five times.
 | Bring it back | **Alt + Backspace** |
 | Choose when it comes | **Settings → Show vixie**. Music, Videos, Games and Free time each have a switch |
 | Turn off its sounds | **Settings → Sounds** |
+| Choose microphone and speaker | **Settings → Mic and speaker** |
 
 ## Install
 
@@ -141,7 +142,7 @@ All but Tab and the single Esc can be changed under Keys, also the key you hold.
 
 ## Privacy
 
-- Your **voice** is recorded only between start and stop. The recording goes to Google's Gemini with your own key, and [Google's terms](https://ai.google.dev/gemini-api/terms) apply. **With a free key, Google may use it to improve its products, and people there may review it.** So don't dictate secrets with a free key. vixie itself does not store your voice.
+- Your **voice** is recorded only between start and stop. While the window "Mic and speaker" is open, vixie also opens the microphone to show its level, and keeps nothing. The recording goes to Google's Gemini with your own key, and [Google's terms](https://ai.google.dev/gemini-api/terms) apply. **With a free key, Google may use it to improve its products, and people there may review it.** So don't dictate secrets with a free key. vixie itself does not store your voice.
 - To join in with **music, videos and games**, vixie listens to what your computer plays, never to the microphone. This runs on your computer, and nothing is stored or sent.
 - The **glass** needs a picture of what is behind it. It stays in memory. You can hide vixie from screenshots and recordings in Settings.
 - The **update check** reads one small file from GitHub when vixie starts. You can turn it off in Settings.
@@ -175,6 +176,7 @@ python -m venv .venv
 | `vixie_keys.py` | What each key press means |
 | `vixie_games.py` | Which game is in front, and what happens in it |
 | `vixie_watch.py` | Movies, videos and podcasts: what is watched, and what happens in it |
+| `vixie_devices.py` | Which microphone and which speaker |
 | `vixie_media.py` | What players tell Windows: playing or paused |
 | `vixie_eyes.py` | What the picture of a game shows, on numpy |
 | `vixie_sounds.py` | The small sounds, made from numbers |

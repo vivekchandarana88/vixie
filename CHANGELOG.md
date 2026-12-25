@@ -1,5 +1,13 @@
 # What is new
 
+## 1.9.5
+
+- **Fixed: the hotkey started and stopped again at once.** On some computers Windows reports a key in two ways, and a key held a little longer counted as a second press. It looked as if the microphone did not hear you, while a click on the button worked.
+- **New: Mic and speaker.** Choose your microphone and the speaker for its sounds in Settings. Say something, and the dots show whether vixie hears you.
+- vixie follows Windows when you change the microphone or plug in a headset while it runs. A chosen headset that is not there is replaced by the Windows microphone.
+- Wireless headsets need a second or two to start. The clock now begins when the sound really arrives.
+- The first press after starting is faster.
+
 ## 1.9.4
 
 - **Fixed:** after connecting the key, vixie always named Esc and Space, also when you had chosen other keys without a hold key. Now it names yours.

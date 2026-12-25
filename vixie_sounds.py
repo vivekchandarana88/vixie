@@ -150,14 +150,15 @@ class _Speaker:
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.voices = []   # [samples, position]
-        self.waiting = []  # wishes for the worker: (name, n, loud, when)
+        self.waiting = []  # wishes for the worker: (name, n, loud, when, always)
         self.used = 0.0
         self.thread = None
         self.stream = None
+        self.change = False  # another speaker was chosen
 
-    def add(self, name, n, loud):
+    def add(self, name, n, loud, always=False):
         with self.lock:
-            self.waiting = self.waiting[-6:] + [(name, n, loud, time.monotonic())]
+            self.waiting = self.waiting[-6:] + [(name, n, loud, time.monotonic(), always)]
             if self.thread is None:
                 self.thread = threading.Thread(target=self._work, daemon=True)
                 self.thread.start()
@@ -179,6 +180,18 @@ class _Speaker:
                 self.used = time.monotonic()
         out[:, 0] = np.tanh(mixed)
 
+    def _open(self, sd):
+        import vixie_devices
+        for name in dict.fromkeys((vixie_devices.chosen[vixie_devices.SPEAKER], "")):  # a speaker that is gone: the Windows default
+            try:
+                how = {**vixie_devices.how_to_open(vixie_devices.SPEAKER, name), "samplerate": RATE}
+                stream = sd.OutputStream(channels=1, dtype="float32", latency=0.06, callback=self._fill, **how)
+                stream.start()
+                return stream
+            except Exception as e:
+                problem = e
+        raise problem
+
     def _work(self):
         """Opening the speaker takes a moment, so it never happens on the UI thread."""
         global busy_until
@@ -188,15 +201,18 @@ class _Speaker:
             self.wake.clear()
             with self.lock:
                 wishes, self.waiting = self.waiting, []
-            for name, n, loud, when in wishes:
-                if not on or time.monotonic() - when > 0.5:
+            if self.change:
+                self.change = False
+                with audio_lock:
+                    let_go()
+            for name, n, loud, when, always in wishes:
+                if not (on or always) or time.monotonic() - when > 0.5:
                     continue  # too late to fit the movement
                 try:
                     x = SOUNDS[name](0.96 + 0.08 * _rng.random(), n) * loud
                     if self.stream is None:
                         with audio_lock:
-                            self.stream = sd.OutputStream(samplerate=RATE, channels=1, dtype="float32", latency=0.06, device=_mapper(sd), callback=self._fill)
-                            self.stream.start()
+                            self.stream = self._open(sd)
                 except Exception as e:  # no speaker: stay quiet
                     print(f"[Sound] {e}")
                     self.stream = None
@@ -220,28 +236,26 @@ def let_go():
             pass
 
 
-def _mapper(sd):
-    """The Windows sound mapper follows the user from speakers to headphones; a fixed device would not."""
-    for i, d in enumerate(sd.query_devices()):
-        if d["max_output_channels"] and d["hostapi"] == 0 and "mapper" in d["name"].lower():
-            return i
-    return None
-
-
 _speaker = _Speaker()
 _last_hover = 0.0
 
 
-def play(name, n=0, loud=1.0):
+def play(name, n=0, loud=1.0, always=False):
+    """always: also when the sounds are switched off, for trying a speaker."""
     global _last_hover
-    if not on or loud <= 0.0:
+    if not (on or always) or loud <= 0.0:
         return
     if name == "hover":
         now = time.monotonic()
         if now - _last_hover < 0.06:
             return
         _last_hover = now
-    _speaker.add(name, n, loud)
+    _speaker.add(name, n, loud, always)
+
+
+def use_other_speaker():
+    """The next sound comes from the speaker chosen in Settings."""
+    _speaker.change = True
 
 
 def set_on(value):
