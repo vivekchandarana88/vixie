@@ -1,10 +1,10 @@
 # vixie. Copyright (C) 2026 Vivek Chandarana <https://vivekchandarana.in>
 # SPDX-License-Identifier: GPL-3.0-only
 # This notice must be preserved in all copies and modified versions. Additional terms: see NOTICE.
-"""What kind of moment a game shows: driving, aiming, on foot, a sword in the hand, a menu ...
+"""What kind of moment a game shows: driving, a gun, a knife, on foot, a sword in the hand, a menu ...
 
-A small picture recogniser (the image half of TinyCLIP, Microsoft, MIT licence) on numpy alone. It gets one tiny
-picture of the game, 224 x 224 dots, about once a second, in memory only. It works offline.
+A small picture recogniser (DINOv2 small, Meta, Apache 2.0 licence, taught with pictures of games) on numpy alone. It gets
+one tiny picture of the game, 168 x 168 dots, about twice a second, in memory only. It works offline.
 """
 import math
 import os
@@ -12,9 +12,7 @@ import sys
 
 import numpy as np
 
-SIZE = 224
-_MEAN = np.array([0.48145466, 0.4578275, 0.40821073], np.float32) * 255
-_STD = np.array([0.26862954, 0.26130258, 0.27577711], np.float32) * 255
+SIZE = 168
 
 
 def _model_path():
@@ -27,46 +25,46 @@ def _model_path():
 
 
 class SceneEyes:
-    HEADS, PATCH, LAYERS = 4, 16, 10
+    HEADS, PATCH, LAYERS = 6, 14, 12
 
     def __init__(self):
         path = _model_path()
         if path is None:
             raise FileNotFoundError("models/eyes.npz")
         with np.load(path) as z:
-            self.w = {k: z[k].astype(np.float32) for k in z.files if k != "names"}
+            # The big tables are stored as whole numbers from -127 to 127, with one scale for each column
+            self.w = {k: z[k].astype(np.float32) * (z[k + "_scale"] if k + "_scale" in z.files else 1.0)
+                      for k in z.files if k != "names" and not k.endswith("_scale")}
             self.names = [str(n) for n in z["names"]]
 
     def _norm(self, x, p):
         d = x - x.mean(-1, keepdims=True)
-        return d / np.sqrt((d * d).mean(-1, keepdims=True) + 1e-5) * self.w[p + "w"] + self.w[p + "b"]
+        return d / np.sqrt((d * d).mean(-1, keepdims=True) + 1e-6) * self.w[p + "w"] + self.w[p + "b"]
 
     def _line(self, x, p):
         return x @ self.w[p + "w"] + self.w[p + "b"]
 
     def picture(self, a):
-        """a: 224 x 224 x 3, 0..255 -> 512 numbers that say what is on it."""
-        g = SIZE // self.PATCH
-        x = (a.astype(np.float32) - _MEAN) / _STD
-        x = x.reshape(g, self.PATCH, g, self.PATCH, 3).transpose(0, 2, 4, 1, 3).reshape(g * g, -1) @ self.w["patch"]
-        x = np.concatenate((self.w["first"][None], x)) + self.w["place"]
-        x = self._norm(x, "pre_")
+        """a: 168 x 168 x 3, 0..255 -> 768 numbers that say what is on it."""
+        g, w = SIZE // self.PATCH, self.w
+        x = (a.astype(np.float32) - w["mean"]) / w["std"]
+        x = self._line(x.reshape(g, self.PATCH, g, self.PATCH, 3).transpose(0, 2, 4, 1, 3).reshape(g * g, -1), "patch_")
+        x = np.concatenate((w["first"][None], x)) + w["place"]
         n = len(x)
         for i in range(self.LAYERS):
-            y = self._norm(x, f"{i}_n1_")
-            q, k, v = (self._line(y, f"{i}_{c}_").reshape(n, self.HEADS, -1).transpose(1, 0, 2) for c in "qkv")
+            q, k, v = self._line(self._norm(x, f"{i}_n1_"), f"{i}_qkv_").reshape(n, 3, self.HEADS, -1).transpose(1, 2, 0, 3)
             a = q @ k.transpose(0, 2, 1) / math.sqrt(q.shape[-1])
             a = np.exp(a - a.max(-1, keepdims=True))
             a /= a.sum(-1, keepdims=True)
-            x = x + self._line((a @ v).transpose(1, 0, 2).reshape(n, -1), f"{i}_o_")
+            x = x + self._line((a @ v).transpose(1, 0, 2).reshape(n, -1), f"{i}_o_") * w[f"{i}_s1"]
             y = self._line(self._norm(x, f"{i}_n2_"), f"{i}_f1_")
-            x = x + self._line(0.5 * y * (1.0 + np.tanh(0.7978846 * (y + 0.044715 * y * y * y))), f"{i}_f2_")
-        e = self._norm(x[:1], "post_")[0] @ self.w["out"]
-        return e / np.linalg.norm(e)
+            x = x + self._line(0.5 * y * (1.0 + np.tanh(0.7978846 * (y + 0.044715 * y * y * y))), f"{i}_f2_") * w[f"{i}_s2"]
+        x = self._norm(x, "post_")
+        return np.concatenate((x[0], x[1:].mean(axis=0)))
 
     def scenes(self, a):
         """{scene: 0..1}, together 1."""
-        s = self.w["scenes"] @ self.picture(a) + self.w["scenes_b"]
+        s = self._line(self.picture(a), "scenes_")
         s = np.exp(s - s.max())
         return dict(zip(self.names, (s / s.sum()).tolist()))
 

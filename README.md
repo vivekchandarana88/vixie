@@ -43,7 +43,7 @@ Works with any player and any website. vixie listens to your computer, never to 
 It brings the popcorn.
 
 <p align="center"><img src="docs/pill-videos.gif" width="600" alt="vixie with popcorn and 3D glasses laughs, gets a fright and dances, and the wave of dots changes with every scene"></p>
-<p align="center"><img src="docs/videos.gif" width="840" alt="vixie with a movie: popcorn, a snack, dancing, cheering, a bang, scary music, a sad scene, laughing, quiet, asleep, and with a video and a podcast"></p>
+<p align="center"><img src="docs/videos.gif" width="840" alt="vixie with a movie: popcorn, a snack, dancing, cheering with a flag, a bang, behind a cushion, with a tissue, laughing, quiet, asleep under a blanket, and with a video and a podcast"></p>
 
 | When | vixie |
 |---|---|
@@ -51,7 +51,7 @@ It brings the popcorn.
 | A song in the movie | Dances in its seat |
 | Laughter, applause, cheering | Laughs, claps, cheers |
 | A bang, a scream | Jumps, and the popcorn flies |
-| Scary music | Hides behind the bucket |
+| Scary music | Hides behind a cushion |
 | A sad scene | Cries |
 | Nothing for a long time | Nods off |
 | A video | Leans back with a drink |
@@ -63,25 +63,28 @@ Full screen, too. vixie goes by the sound, the player and the window title, neve
 
 You drive, it drives.
 
-<p align="center"><img src="docs/pill-games.gif" width="600" alt="vixie sits in a small red car, leans into the bends, skids and crashes, and a road of dots bends beside it"></p>
-<p align="center"><img src="docs/games.gif" width="840" alt="vixie in games: driving, sword, bow, magic, boxing, cover, riding, flying, soccer, building, sailing, with a gamepad, aiming, in a helicopter, knocked out and relieved"></p>
+<p align="center"><img src="docs/pill-games.gif" width="600" alt="vixie drives a small red car, then fires a gun, swings on a thread and swims, and the dots beside it change with every game"></p>
+<p align="center"><img src="docs/games.gif" width="840" alt="vixie in games: driving, on a motorbike, flying, in a helicopter, sailing, riding, with a gun, aiming, with a knife, in cover, sword, bow, swinging on a thread, swimming, on a board, magic, boxing, soccer, building, with a gamepad, police, a crash, knocked out and relieved"></p>
 
 | When | vixie |
 |---|---|
-| You drive | Steers with your controller or keys |
-| You shoot | Shoots, when your gun really goes off |
+| You drive, ride a motorbike or a board | Leans into the bends with you |
+| You hold a gun | Holds one too, and shoots when yours really goes off |
+| You take out a knife | Puts the gun away |
 | You aim | Closes one eye |
-| You fly | Has its own helicopter |
+| You fly | Has its own plane and helicopter |
+| You swing, swim | Hangs on a thread, brings a snorkel |
 | A fight | Sword, bow, fists, or cover |
 | Magic, soccer, building, riding, sailing | Staff, ball, pickaxe, horse, boat |
 | You lose a life | Falls over |
 | A close call | Wipes its forehead |
 | Any other game | Picks up a gamepad |
 
-vixie looks at a small picture of the game about once a second. The picture never leaves your computer. vixie doesn't read or change the game's files or memory.
+vixie sees and hears the game. It looks at a small picture of it about twice a second, and once more when you press fire or aim. A key alone never changes what it does. The picture never leaves your computer. vixie doesn't read or change the game's files or memory.
 
 - Installed games have to run as a **borderless window**. In exclusive full screen, Windows shows nothing on top.
 - The hotkeys are **Ctrl + Alt** + Space, Esc or Backspace. Hold Ctrl + Alt to drag vixie.
+- Tested with pictures from 77 games it had never seen. A gun was recognized in about 9 of 10 pictures, a vehicle where there is none in fewer than 1 of 100. Rare things, like a bow or a motorbike, still go wrong more often. It knows the knife in Valorant; in other games it often still takes it for a gun.
 - A lost life is recognized by red messages like "WASTED" or "YOU DIED". Other games may not be recognized yet.
 
 ### Free time

@@ -1,5 +1,15 @@
 # What is new
 
+## 1.9.8
+
+- **New eyes for games.** vixie learned from about 15,000 pictures of over 300 games. It tells a gun from a car much better, also in games it has never seen. It knows the knife in Valorant; in other games it often still takes it for a gun.
+- **Seeing and hearing decide.** A key alone never changes what it does. Hold a gun and it holds one, take out the knife and it puts the gun away.
+- **Five new moves:** knife, motorbike, swinging on a thread, swimming, and a board for snow and street.
+- **Every movie scene has a thing of its own.** A tissue for sad scenes, a cushion to hide behind, a flag for cheering, a blanket for slow scenes. The popcorn stays for the movie itself.
+- **Fixed: a car in Valorant.** A big gun near the camera looked like a dashboard, and running looked like steering.
+- **Fixed: silenced guns.** vixie often did not fire along with them.
+- **Fixed:** when a podcast started, vixie could hold an instrument for a moment.
+
 ## 1.9.7
 
 - **It fires only when the game fires.** vixie needs both: you press, and right after it the game answers with the sound of a shot. A knife, an empty gun, a menu or being knocked out no longer make it shoot. The same goes for swords, punches, bows, magic and digging, with the mouse and with every attack button of a controller.

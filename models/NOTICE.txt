@@ -3,16 +3,12 @@ Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Source: github.com/ten
 Changed for vixie: converted from the ONNX file at huggingface.co/audiojs/yamnet, stored as 16-bit numbers, and reduced
 to the sound classes vixie uses (music, voices and the sounds of games). The class list comes from AudioSet (research.google.com/audioset, CC BY-SA 4.0).
 
-eyes.npz contains the image half of TinyCLIP (ViT-8M/16, YFCC15M), Copyright (c) Microsoft Corporation, MIT License.
-Source: github.com/wkcn/TinyCLIP, huggingface.co/wkcn/TinyCLIP-ViT-8M-16-Text-3M-YFCC15M. Changed for vixie: stored as
-16-bit numbers, without the text half, with a last layer of its own that names the scenes of games.
+eyes.npz contains DINOv2 small (ViT-S/14), Copyright (c) Meta Platforms, Inc. and affiliates, licensed under the Apache
+License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Source: github.com/facebookresearch/dinov2,
+huggingface.co/facebook/dinov2-small. Changed for vixie: trained further to name the scenes of games, for pictures of
+168 x 168 dots, and stored as 8-bit numbers.
+Pictures used for that: VideoGameBunny by the ASGAARD Lab (MIT), GameplayCaptions by the ASGAARD Lab (Apache 2.0),
+Valorant by Daniels Magonis and the csgo, apex, halo-infinite and farcry6 sets of Roboflow 100 (CC BY 4.0). They were
+sorted with Qwen3-VL (Apache 2.0). None of the pictures is part of vixie.
 
-MIT License. Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to
-whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this
-permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS
-IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+The full text of the Apache License, Version 2.0, is in LICENSE-APACHE-2.0.txt.

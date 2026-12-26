@@ -30,7 +30,7 @@ a = Analysis(
     pathex=[ROOT],
     binaries=[],
     datas=[(ROOT + '/fonts/GeistPixel.ttf', 'fonts'), (ROOT + '/fonts/OFL.txt', 'fonts'), (ROOT + '/LICENSE', '.'), (ROOT + '/NOTICE', '.'), (ROOT + '/THIRD_PARTY.md', '.'), (ROOT + '/vixie_icon.ico', '.'),
-           (ROOT + '/models/yamnet.npz', 'models'), (ROOT + '/models/eyes.npz', 'models'), (ROOT + '/models/NOTICE.txt', 'models')],
+           (ROOT + '/models/yamnet.npz', 'models'), (ROOT + '/models/eyes.npz', 'models'), (ROOT + '/models/NOTICE.txt', 'models'), (ROOT + '/models/LICENSE-APACHE-2.0.txt', 'models')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

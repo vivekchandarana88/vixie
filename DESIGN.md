@@ -226,8 +226,8 @@ vixie joins in with **Music, Videos, Games** and in your **Free time**. The same
 | Moment | What it does |
 |---|---|
 | Music | Plays the instrument that leads, or dances. Nothing else |
-| Videos | 3D glasses and popcorn. It feels what the scene feels. A microphone for podcasts |
-| Games | Does what the player does, when the game confirms it: drives, shoots, aims, flies, falls over |
+| Videos | 3D glasses and popcorn. It feels what the scene feels: one scene, one thing (tissue, cushion, flag, blanket). A microphone for podcasts |
+| Games | Does what the player does, when the game confirms it: drives, shoots, aims, flies, swims, falls over. It has to see it or hear it: a key alone changes nothing |
 | Free time | Its moods, see below |
 
 - The same gestures in every moment: drag moves it, the X switches it off, a click plays with it, a right-click shows the switches.

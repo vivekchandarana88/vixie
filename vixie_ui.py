@@ -415,6 +415,7 @@ _SIGNS = {
     "redbit": ("##", "##"),
     "wood": ("##", "#."),
     "drop": (".#.", "###", "###"),
+    "bubble": (".#.", "#.#", ".#."),
     "joy": ("#.#", "###", "#.#", "#.#"),
     "shh": ("##.#.#.#", "#..#.#.#", ".#.###.#", "##.#.#..", "...#.#.#"),
     "halo": (".#####.", "#.....#", ".#####."),
@@ -527,7 +528,7 @@ def _paint_robot(p, feet, cell, t, mood="idle", level=0.0, look=(0.0, 0.0), lean
         slot = [QColor(48, 210, 98) if abs(i - 2) <= level * 3.4 - 0.4 else _INK["D"] for i in range(5)]
     elif mood == "happy":
         slot = [QColor(48, 200, 92)] * 5
-    if pose is None or pose.act not in (*INSTRUMENTS[:4], "pad", "wheel", "cover", "boat", "plane", "heli", "movie", "podcast"):  # those stand in front of it
+    if pose is None or pose.act not in (*INSTRUMENTS[:4], "pad", "wheel", "cover", "boat", "plane", "heli", "bike", "swim", "movie", "podcast"):  # those stand in front of it
         for i, c in enumerate(slot):
             block(4 + i, 5 + i, 9.3, 10.1, c)
 
@@ -547,7 +548,7 @@ def _paint_robot(p, feet, cell, t, mood="idle", level=0.0, look=(0.0, 0.0), lean
         block(5.6, 7.4, 6.5, 6.8 + 1.1 * pose.mouth, QColor(255, 255, 255))
         ly -= 0.6
         cy = 5.0 + 0.8 * ly
-    if mood == "music" and lift > 0.7:
+    if mood == "music" and lift > 0.7 and (pose is None or pose.act not in ("bike", "board", "swing")):
         mood = "happy"  # eyes smile at the top of a jump
     if mood in _EYES:
         rows = _EYES[mood]
@@ -676,7 +677,7 @@ def _paint_act(block, pose, t):
         _paint_in_hand(block, limb, pose, t, down)
     if pose.lamp:  # police: the light on its head turns
         on = int(t * 7.0) % 2
-        top = -2.4 if pose.act in ("wheel", "cover", "gun", "plane", "heli") else -1.7
+        top = -2.4 if pose.act in ("wheel", "cover", "gun", "plane", "heli", "bike", "board") else -1.7
         block(4.0, 6.5, top, top + 1.8, RED if on else QColor(90, 24, 20))
         block(6.5, 9.0, top, top + 1.8, QColor(22, 42, 100) if on else _BLUE)
 
@@ -686,8 +687,18 @@ def _paint_game(block, limb, pose, t, d):
     white, shade, dim = _INK["W"], _INK["S"], _INK["D"]
     act = pose.act
     if act == "movie":  # a striped bucket of popcorn
-        if pose.away > 0.55:
-            return  # it dances, the bucket stands on the floor somewhere
+        if pose.away > 0.55:  # the bucket stands on the floor somewhere: every scene has a thing of its own
+            low = d + 7.0 * (1.0 - min(1.0, (pose.away - 0.55) / 0.35))
+            if pose.holds == "blanket":
+                soft, dark = QColor(255, 150, 142), QColor(206, 40, 36)
+                for i in range(9):  # checked, and it breathes
+                    x = -1.9 + 1.87 * i
+                    y = min(13.4, 6.9 + low + 0.30 * math.sin(t * 1.4) + (0.7 if i in (0, 8) else 0.0))
+                    block(x, x + 1.9, y, 13.5, RED if i % 2 else dark)
+                    for h in (2.6, 4.9):
+                        block(x, x + 1.9, min(13.4, y + h), min(13.5, y + h + 0.5), soft)
+                    block(x, x + 1.9, y, min(13.5, y + 1.1), white)
+            return
         d = d + 5.0 * pose.away
         for i in range(5):
             block(2.0 + 1.8 * i, 3.8 + 1.8 * i, min(13.0, 9.2 + d), 13.0, RED if i % 2 == 0 else white)
@@ -740,6 +751,30 @@ def _paint_game(block, limb, pose, t, d):
         block(11.2, 12.6, 0.4 + d + y, 2.4 + d + y, coat)       # ear
         block(14.4, 15.3, 2.8 + d + y, 3.8 + d + y, _DARK)
         block(12.4, 18.0, 4.5 + d + y, 5.0 + d + y, RED)        # bridle
+    elif act == "bike":  # the front of a motorbike, it lies down in the bends
+        tilt, x0 = 1.6 * pose.steer, -0.9 * pose.steer
+        up = lambda x: tilt * (x - 6.5) / 9.5 + d
+        block(4.3 + x0, 8.7 + x0, 9.4 + d, 15.6, _DARK)
+        block(4.8 + x0, 8.2 + x0, 15.4, 16.2, _DARK)
+        for i in range(3):  # the tread runs
+            y = 10.6 + d + (pose.road * 0.9 + 1.9 * i) % 5.4
+            block(4.3 + x0, 8.7 + x0, y, y + 0.5, dim)
+        for x in (3.4, 8.8):  # fork
+            block(x + 0.6 * x0, x + 0.9 + 0.6 * x0, 8.6 + d, 14.2, shade)
+        for i in range(11):  # handlebar
+            x = -5.6 + 2.2 * i
+            block(x, x + 2.25, 7.4 + up(x + 1.1) - (0.6 if i in (0, 10) else 0.0), 8.4 + up(x + 1.1) - (0.6 if i in (0, 10) else 0.0), _DARK if i in (0, 1, 9, 10) else dim)
+        for i in range(4):  # the lamp in its red mask
+            x = 2.9 + 1.8 * i
+            block(x, x + 1.85, (7.0 if i in (1, 2) else 7.7) + up(x + 0.9), (11.4 if i in (1, 2) else 10.4) + up(x + 0.9), RED)
+        block(4.9, 8.1, 7.9 + d, 10.2 + d, QColor(255, 236, 170) if pose.speed > 0.05 else shade)
+        block(5.5, 7.5, 7.5 + d, 10.6 + d, QColor(255, 236, 170) if pose.speed > 0.05 else shade)
+    elif act == "board":
+        tilt = 1.3 * pose.steer
+        for i in range(10):
+            x = -4.4 + 2.2 * i
+            bend = 0.55 if i in (0, 9) else 0.0
+            block(x, x + 2.25, 12.5 + d + tilt * (x - 5.4) / 9 - bend, 13.6 + d + tilt * (x - 5.4) / 9 - bend, _GOLD if i in (3, 6) else RED)
     elif act == "plane":
         tilt = 1.1 * pose.steer
         for i in range(12):
@@ -764,11 +799,33 @@ def _paint_in_hand(block, limb, pose, t, d):
     if pose.prop < 0.3:
         return
     if act == "movie":  # 3D glasses, and a piece on its way to the mouth
-        block(1.2, 11.8, 3.0, 3.7, white)
-        block(1.6, 6.0, 3.6, 6.5, QColor(214, 44, 40))
-        block(7.0, 11.4, 3.6, 6.5, QColor(30, 120, 214))
-        block(6.0, 7.0, 3.6, 4.6, white)
-        if pose.snack == "samosa" and pose.away < 0.3:
+        if pose.holds not in ("tissue", "blanket"):  # one cannot cry or sleep with them on
+            block(1.2, 11.8, 3.0, 3.7, white)
+            block(1.6, 6.0, 3.6, 6.5, QColor(214, 44, 40))
+            block(7.0, 11.4, 3.6, 6.5, QColor(30, 120, 214))
+            block(6.0, 7.0, 3.6, 4.6, white)
+        if pose.away > 0.55:
+            low = 6.0 * (1.0 - min(1.0, (pose.away - 0.55) / 0.35))
+            if pose.holds == "flag":  # a red pennant
+                limb(rx, ry + 1.6, rx, ry - 6.4 + low, _WOOD, 0.6, 14)
+                for i in range(6):
+                    y = ry - 6.4 + low + 0.55 * math.sin(t * 11.0 - 0.8 * i) * i / 6
+                    block(rx + 0.3 + 0.95 * i, rx + 1.3 + 0.95 * i, y + 0.30 * i, y + 3.8 - 0.30 * i, RED if i != 2 else white)
+            elif pose.holds == "cushion":  # only the eyes look over it
+                y, soft = 6.9 + low, QColor(255, 150, 142)
+                for x0, x1, y0, y1 in ((0.6, 12.4, 0.0, 6.4), (-0.4, 13.4, 0.9, 5.5), (-1.3, 0.8, -0.5, 1.4), (12.2, 14.3, -0.5, 1.4), (-1.3, 0.8, 5.0, 6.9), (12.2, 14.3, 5.0, 6.9)):
+                    block(x0, x1, y + y0, y + y1, RED)  # plump, with four corners
+                block(1.4, 5.2, y + 0.9, y + 1.5, soft)
+                block(1.4, 2.0, y + 0.9, y + 2.6, soft)
+                block(6.0, 7.0, y + 2.8, y + 3.6, QColor(176, 34, 28))
+                for x in (1.0, 10.2):
+                    block(x, x + 1.8, y - 0.6, y + 0.8, white)
+            elif pose.holds == "tissue":
+                block(rx - 2.0, rx + 1.2, ry - 2.3, ry + 0.9, white)
+                block(rx - 2.0, rx + 1.2, ry + 0.5, ry + 0.9, shade)
+                block(rx - 2.5, rx - 1.7, ry - 0.8, ry + 1.7, white)
+                block(rx + 0.4, rx + 1.2, ry - 2.3, ry - 1.5, _SLEEVE)
+        if pose.snack == "samosa":
             crust, left = QColor(206, 142, 62), pose.left_over
             for i in range(5):  # a triangle that gets smaller with every bite
                 if (4 - i) / 5.0 < left:
@@ -863,6 +920,44 @@ def _paint_in_hand(block, limb, pose, t, d):
         block(lx - 1.2, lx + 1.0, ly + 1.6, ly + 2.5, RED)
         block(lx - 0.5, lx + 0.3, ly - 2.4, ly + 2.5, _GOLD)
         block(lx - 1.9, lx + 1.7, ly - 0.7, ly + 0.1, _GOLD)
+    elif act == "knife":  # the blade comes from below and draws a short arc
+        a = math.radians(-52.0 + 84.0 * pose.swing)
+        ca, sa = math.cos(a), math.sin(a)
+        if 0.05 < pose.swing < 0.98:
+            for i in range(5):
+                q = a - 0.20 * (i + 1)
+                x, y, u = rx + 6.6 * math.cos(q), ry + 6.6 * math.sin(q), 0.75 - 0.12 * i
+                block(x - u, x + u, y - u, y + u, QColor(255, 255, 255, 190 - 34 * i))
+        limb(rx + 1.4 * ca, ry + 1.4 * sa, rx + 5.4 * ca, ry + 5.4 * sa, shade, 1.5, 6)
+        limb(rx + 1.6 * ca + 0.4 * sa, ry + 1.6 * sa - 0.4 * ca, rx + 6.6 * ca, ry + 6.6 * sa, white, 0.8, 8)
+        limb(rx + 1.2 * ca - 1.1 * sa, ry + 1.2 * sa + 1.1 * ca, rx + 1.2 * ca + 1.1 * sa, ry + 1.2 * sa - 1.1 * ca, _DARK, 0.8, 4)
+        limb(rx - 1.5 * ca, ry - 1.5 * sa, rx + 0.8 * ca, ry + 0.8 * sa, _DARK, 1.3, 4)
+        for hx, hy in ((lx, ly), (rx, ry)):
+            block(hx - 0.9, hx + 0.9, hy - 0.8, hy + 0.8, white)
+    elif act == "swing":  # hangs on a thread, first on one side, then on the other
+        hx, hy = (rx, ry) if pose.key else (lx, ly)
+        limb(hx, hy, hx + (7.5 if pose.key else -7.5) * (0.35 + 0.65 * pose.pull), hy - 13.0, white, 0.45, 30)
+        block(hx - 0.9, hx + 0.9, hy - 0.9, hy + 0.9, white)
+    elif act == "swim":  # goggles, a snorkel, and the water in front of it
+        block(0.6, 12.4, 2.6, 3.4, _BLUE)
+        block(12.4, 13.4, -2.0, 6.6, _GOLD)
+        block(12.4, 13.4, -2.4, -1.2, RED)
+        water, foam = QColor(64, 132, 255, 205), QColor(170, 206, 255)
+        for i in range(12):
+            x = -5.5 + 2.0 * i
+            y = 8.6 + d + 0.7 * math.sin(t * 3.0 + i * 0.9)
+            block(x, x + 2.12, y, 9.8 + d, QColor(64, 132, 255))
+            block(x, x + 2.12, y - 0.5, y + 0.2, foam)
+        block(-5.5, 18.5, 9.7 + d, 13.6, water)
+    elif act == "bike":
+        _helmet(block, RED, white)
+        block(0.0, 13.0, 2.6, 3.4, _DARK)
+        for hx, hy in ((lx, ly), (rx, ry)):
+            block(hx - 1.1, hx + 1.1, hy - 0.8, hy + 0.9, _DARK)
+    elif act == "board":  # a woolly hat with a bobble
+        block(1.0, 12.0, -0.8, 1.6, _BLUE)
+        block(0.4, 12.6, 1.2, 2.5, white)
+        block(5.4, 7.6, -2.6, -0.8, white)
     elif act == "bow":
         for i in range(9):
             q = -1.0 + i / 4
@@ -1126,6 +1221,8 @@ class Stage:
         self.gaming = self.lamp = False
         self.yawn_now = 0.0
         self.away = 0.0                    # how far the popcorn is put away
+        self._scene = None
+        self.holds = "bucket"              # one scene, one thing: bucket, snack, flag, cushion, tissue, belly, blanket, or nothing
         self.scene_now = ""                # the wave of a film, see film_scene
         self.snack, self.left_over = "", 1.0
         self.wink = 0                      # -1 or 1: this eye is closed
@@ -1165,6 +1262,7 @@ class Stage:
     def _begin(self, act):
         self._next = None
         self.act = act
+        self.away, self.holds, self.snack = 0.0, "bucket", ""
         self._age, self._poked = 0.0, False
         self.pop.snap(0.0)
         self.pop.set(1.0, 0.28, 0.74)
@@ -1212,7 +1310,7 @@ class Stage:
             self._hits, self._events, self._pressed = g.hits, g.events, hands.pressed
             self._hit_t = self._event_t = 9.0
         want = "rest" if (g.event == "down" and g.events and self._event_t < 5.5) or (self._event == "phew" and self._event_t < 4.2) else g.act
-        if self.act != want and want in ("gun", "aim") and self.act in ("gun", "aim", "cover", "pad", "rest"):
+        if self.act != want and (want in ("gun", "aim") and self.act in ("gun", "aim", "cover", "pad", "rest", "knife") or want == "knife" and self.act in ("gun", "aim")):
             self._begin(want)  # the hands of the player do not wait, so neither does it
             self.pop.snap(1.0)
         elif self._next is None and self.act != want:
@@ -1221,6 +1319,8 @@ class Stage:
         self.level = ease(self.level, g.level, dt, 0.06)
         self._hit_t += dt
         self._event_t += dt
+        if g is not self._scene:  # another game, or the same one on another speaker: its counters start anew
+            self._scene, self._hits, self._events = g, g.hits, g.events
         hit = g.hits != self._hits
         if hit:
             self._hits, self._hit_t, self._side = g.hits, 0.0, -self._side
@@ -1247,7 +1347,7 @@ class Stage:
         still = g.quiet > 3.0 or (g.level < 0.10 and self._hit_t > 4.0)  # a menu, a pause
         steer = hands.steer
         self.wink = 0
-        gaze, eyes, lids, lean, sag, signs = [0.0, 0.05], "", 0.0, 0.35 * steer, 0.0, []
+        gaze, eyes, lids, lean, sag, signs, hover = [0.0, 0.05], "", 0.0, 0.35 * steer, 0.0, [], 0.0  # hover: how high it hangs
         left, right = [-1.6, 9.8], [14.6, 9.8]
 
         if act == "movie":  # hand into the bucket, up to the mouth, chew
@@ -1264,26 +1364,37 @@ class Stage:
                 eyes = "held"
             # Every other round a samosa in three bites
             self.snack = "samosa" if t % 43.2 > 28.8 and hide < 0.3 else ""
-            if self.snack:
-                right = [14.2 - 5.4 * up, 9.4 - 1.0 * up]
             self.left_over = 1.0 - math.floor((t % 43.2 - 28.8 + 2.1) / 3.6) / 4.0 if self.snack else 1.0
             song = getattr(g, "song", 0.0) > 4.0 and not (self._event_t < 1.6)
-            self.away = ease(self.away, 1.0 if song else 0.0, dt, 0.22)
-            if self.away > 0.4:  # a song in the film: it dances in its seat, glasses on
+            slow, e, q = getattr(g, "slow", 0.0), self._event, self._event_t
+            hush = getattr(g, "talk", 0.0) > 0.35 and 9.0 < t % 57.0 < 11.4
+            holds = "bucket" if e in ("scare", "boom") and q < 1.5 else "tissue" if e == "cry" and q < 4.0 and not song and hide <= 0.4 else "belly" if e == "laugh" and q < 2.6 else (
+                "flag" if e == "cheer" and q < 2.8 else "" if song else "cushion" if hide > 0.4 else "blanket" if slow > 45.0 else "hush" if hush else "snack" if self.snack else "bucket")
+            if holds == "snack":
+                right = [14.2 - 5.4 * up, 9.4 - 1.0 * up]
+            else:
+                self.snack = ""  # one scene, one thing
+            if holds != self.holds and self.away > 0.3 and holds != "bucket" and self.holds != "bucket":
+                self.away = 0.56  # from one thing to the next: it comes up anew
+            if holds != "bucket" or self.away < 0.5:
+                self.holds = holds
+            self.away = ease(self.away, 0.0 if holds == "bucket" else 1.0, dt, 0.05 if e == "scare" and q < 1.5 else 0.16)
+            if self.away > 0.4 and song and holds == "":  # a song in the film: it dances in its seat, glasses on
                 b = t * 2.0 * math.pi * 0.95
                 left, right = [-2.8, 4.8 + 2.6 * math.sin(b)], [15.8, 4.8 - 2.6 * math.sin(b)]
                 lean, sag, gaze = 1.9 * math.sin(b * 0.5), 0.35 * abs(math.sin(b)), [0.4 * math.sin(b * 0.5), -0.1]
                 eyes = "happy"
                 signs = [("note", -4.5 + 21.0 * i, -1.0 - 3.0 * ((t * 0.6 + 0.5 * i) % 1.0), 1.0 - (t * 0.6 + 0.5 * i) % 1.0) for i in range(2)]
-            self.scene_now = "song" if self.away > 0.4 else "scary" if hide > 0.4 else ""
-            slow = getattr(g, "slow", 0.0)
-            if slow > 45.0 and self.away < 0.3:  # nothing happens for a long time: it nods off, until something bangs
+            self.scene_now = "song" if song and self.away > 0.4 else "scary" if hide > 0.4 else ""
+            if self.holds == "cushion":
+                left, right, self.swing = [1.9, 7.4], [11.1, 7.4], 0.0
+            if holds == "blanket":  # nothing happens for a long time: it nods off, until something bangs
                 k = smooth(slow, 45.0, 49.0)
                 self.scene_now = "slow"
                 lids, lean, sag, eyes = 0.95 * k, 1.1 * k, 0.55 * k + 0.12 * math.sin(t * 1.4), ""
                 left, right, self.swing = [1.2, 10.8], [10.6, 10.6], 0.0
                 signs = [("z", 13.0 + 3.0 * ((t * 0.35 + 0.5 * i) % 1.0), -1.0 - 5.0 * ((t * 0.35 + 0.5 * i) % 1.0), k * (1.0 - (t * 0.35 + 0.5 * i) % 1.0)) for i in range(2)]
-            elif getattr(g, "talk", 0.0) > 0.35 and 9.0 < t % 57.0 < 11.4 and self.away < 0.2:  # psst, a quiet talk
+            elif holds == "hush":  # psst, a quiet talk
                 self.swing, right, eyes = 0.0, [6.6, 7.4], "held"
                 self.scene_now = "shh"
                 signs = [("shh", 15.5, -2.4 - 0.3 * math.sin(t * 6.0), 1.0)]
@@ -1352,6 +1463,47 @@ class Stage:
             gaze = [0.6, -0.5]
             if self._hit_t < 0.8:
                 signs = self._burst("spark", self._hit_t, 0.8, 15.0, 0.0, 5)
+        elif act == "knife":
+            q = self._hit_t
+            self.swing = smooth(q, -0.04, 0.06) * (1.0 - smooth(q, 0.14, 0.36))
+            sway = 0.0 if still else 0.35 * math.sin(t * 2.6)
+            left, right = [-1.8, 7.6 + sway], [14.6 + 1.6 * self.swing, 8.8 - sway - 0.8 * self.swing]
+            lean, gaze = 1.5 * self.swing + 0.5 * sway, [0.6, 0.05]
+            eyes = "angry" if q < 0.5 else ""
+        elif act == "swing":
+            self.road += dt * (0.0 if still else 1.0)
+            w = self.road / 1.15
+            q, self.key = w % 1.0, int(w) % 2
+            side = 1.0 if self.key else -1.0
+            self.pull = 1.0 - q
+            arc = math.cos(q * math.tau)  # high at both ends, low in the middle
+            hover = 1.5 + 1.3 * arc  # low enough that the glass keeps its shape
+            up, low = [15.4, 1.6 + 0.8 * arc], [14.8, 9.6]
+            left, right = ([-1.8, 9.6], up) if self.key else ([-2.4, up[1]], low)
+            lean = side * 2.8 * math.cos(q * math.pi)
+            gaze, eyes = [0.8 * side, -0.4 + 0.5 * q], "happy" if not still and (q > 0.82 or q < 0.12) else ""
+        elif act == "swim":
+            a = t * (1.2 if still else 4.6)
+            left, right = [-2.6, 6.8 - 3.8 * max(0.0, math.sin(a))], [15.6, 6.8 - 3.8 * max(0.0, -math.sin(a))]
+            lean, sag = 1.0 * math.sin(a), 0.25 * math.sin(t * 2.2)
+            gaze = [0.3 * math.sin(a), -0.1]
+            signs = [("bubble", 14.6 + 1.2 * math.sin(3.0 * i + t), -2.6 - 5.0 * ((t * 0.5 + i / 3) % 1.0), 0.9 - 0.9 * ((t * 0.5 + i / 3) % 1.0)) for i in range(3)]
+        elif act in ("bike", "board"):
+            drive = hands.gas if hands.gas > 0.05 else min(1.0, 1.6 * g.engine) * (0.35 + 0.65 * g.level) if act == "bike" else 0.55
+            self.speed = ease(self.speed, 0.0 if still else max(0.0, drive - 0.8 * hands.brake), dt, 0.5)
+            free = steer if abs(steer) > 0.03 else (0.9 if act == "board" else 0.6) * min(1.0, 1.6 * self.speed) * math.sin(t * 1.1)
+            self.steer = ease(self.steer, free, dt, 0.10)
+            self.road += dt * (0.6 + 9.0 * self.speed) * (self.speed > 0.02)
+            tip = 1.5 * self.steer
+            if act == "bike":
+                left, right = [-3.2, 7.6 - tip * 1.0], [16.2, 7.6 + tip * 1.0]
+                sag, hover = 0.08 * self.speed * math.sin(t * 44.0) + 0.25 * self.speed, 3.0
+            else:
+                left, right = [-3.4, 6.4 - 1.9 * self.steer], [16.4, 6.4 + 1.9 * self.steer]
+                sag, hover = 0.35 + 0.15 * math.sin(t * 5.0), 0.7
+                if self.speed > 0.1 and abs(self.steer) > 0.25:
+                    signs = self._burst("smoke", t * 1.6 % 1.0, 1.0, -7.0 if self.steer > 0 else 18.0, 12.0, 4)
+            lean, gaze = 2.9 * self.steer, [0.9 * self.steer, 0.0]
         elif act == "gloves":
             punch = 1.0 - smooth(self._hit_t, 0.08, 0.30)
             bob = 0.0 if still else 0.5 * math.sin(t * 6.0)
@@ -1432,12 +1584,16 @@ class Stage:
         elif e == "boom" and q < 1.1:
             eyes = "held" if q < 0.6 else "squeeze"
             signs = self._burst("smoke", q, 1.1, 6.0, -2.0, 6)
-            if act not in ("cover", "wheel", "movie"):
+            if act not in ("cover", "wheel", "movie", "bike", "swing"):
                 left, right = [-2.8, 4.6], [15.8, 4.6]
         elif e == "laugh" and q < 2.6:
             eyes = "happy"
             sag += 0.30 * abs(math.sin(q * 13.0)) * (1.0 - q / 2.6)
             signs = [("joy", -4.6, 0.6 - 1.4 * q, 1.0 - q / 2.6), ("joy", 16.4, -0.4 - 1.2 * q, 1.0 - q / 2.6)]
+            if act == "movie":  # holds its belly
+                shake = 0.35 * math.sin(q * 26.0) * (1.0 - q / 2.6)
+                left, right, self.swing = [3.6, 10.3 + shake], [9.4, 10.3 - shake], 0.0
+                lean, gaze = -1.1 + 0.5 * math.sin(q * 13.0) * (1.0 - q / 2.6), [0.0, -0.4]
         elif e == "clap" and q < 2.6:
             eyes, c = "happy", 0.5 + 0.5 * math.cos(q * 24.0)
             left, right = [5.4 - 2.0 * c, 7.6], [7.6 + 2.0 * c, 7.6]
@@ -1448,6 +1604,10 @@ class Stage:
                 signs = [("bit" if i % 2 else "goldbit", 6.0 + (i - 4) * (1.4 + 3.2 * q), 7.0 - 15.0 * q + 13.0 * q * q - (i % 3), 1.0 - q / 1.5) for i in range(9)]
         elif e == "cry" and q < 4.0 and self.scene_now not in ("song", "scary"):
             lids = max(lids, 0.45)
+            if act == "movie":  # dabs its eye
+                dab = 0.5 + 0.5 * math.sin(q * 5.0)
+                left, right, self.swing = [0.6, 10.6], [11.6 + 0.7 * dab, 5.9 + 0.8 * dab], 0.0
+                lean, gaze = -0.6, [-0.35, 0.35]
             signs = [("drop", 2.6 if i else 10.2, 6.6 + 6.0 * ((q * 0.7 + 0.5 * i) % 1.0), 1.0 - (q * 0.7 + 0.5 * i) % 1.0) for i in range(2)]
         elif e == "roar" and q < 1.0:
             eyes = "held"
@@ -1475,8 +1635,10 @@ class Stage:
         elif e == "cheer" and q < 2.8:
             eyes = "happy"
             up = abs(math.sin(q * 7.0))
-            if act not in ("wheel", "plane"):
+            if act not in ("wheel", "plane", "bike", "swing"):
                 left, right = [-2.6, 5.4 - 2.4 * up], [15.6, 5.4 - 2.4 * (1 - up)]
+                if act == "movie":
+                    right, self.swing = [14.8 + 1.6 * math.sin(q * 7.0), 5.2], 0.0
             signs = [(("bit", "goldbit", "redbit")[i % 3], -5.0 + 24.0 * ((i * 0.618) % 1.0), -8.0 + 16.0 * ((q * 0.7 + i * 0.37) % 1.0), 1.0 - q / 2.8) for i in range(12)]
         if still and not self.lamp and self._event_t > 3.0:
             lids = max(lids, 0.35)
@@ -1488,6 +1650,7 @@ class Stage:
             self.mouth = min(1.0, 1.5 * getattr(g, "talk", 0.0) * g.level) * (0.45 + 0.55 * abs(math.sin(t * 9.0) * math.sin(t * 5.3 + 1.0)))
         self.lean.set(max(-3.2, min(3.2, lean)))
         self.squash.set(max(-0.8, min(1.5, sag)))
+        self.lift.set(hover if self.eyes != "out" else 0.0)
         self._goal = [left, right]
         for s in (self.lift, self.squash, self.lean, self.pop, *self.knob):
             s.step(dt)
@@ -1518,6 +1681,7 @@ class Stage:
             return
         if self.gaming:  # back from the game
             self.gaming = self.lamp = False
+            self.lift.set(0.0)
             self.wink = 0
             self.signs, self.ball, self.lids = [], None, 0.0
             self.start("rest")

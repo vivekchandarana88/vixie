@@ -27,7 +27,7 @@ from vixie_keys import DEFAULTS as KEY_DEFAULTS, HOLD_OPTIONS, LISTEN_OPTIONS, M
 from vixie_update import APP_VERSION, IN_STORE, ISSUES
 
 from PyQt6.QtCore import QEasingCurve, Qt, QTimer, QRectF, QPoint, QPointF, QUrl, QVariantAnimation, pyqtSignal
-from PyQt6.QtGui import (
+from PyQt6.QtGui import (QPainterPath, 
     QDesktopServices, QPixmap,    QPainter, QColor, QPen, QFontMetricsF, QCursor, QAction,
 )
 from PyQt6.QtWidgets import QApplication, QWidget, QMenu, QToolTip
@@ -735,7 +735,7 @@ class LiquidGlassIsland(QWidget):
         self._game_at = self._top_at = 0.0
         self._front_seen = None  # at the last look: the window in front, and whether something was to be heard
         self._game_left = 0.0   # since when it is no longer in front
-        self._scene = self._quiet_scene = None
+        self._scene = self._quiet_scene = self._quiet_of = None
         self._told = set()      # games whose exclusive full screen was already explained
         self.hands = vixie_games.Hands()
         self._button_moved.connect(self._answer_at_once)
@@ -1286,7 +1286,7 @@ class LiquidGlassIsland(QWidget):
     def _watch_games(self, now):
         """Is a game in front, or does a film play? At once when another window comes to the front, otherwise four times
         a second, and once a second in a game. Everything that costs the game something is then put away."""
-        front = user32.GetForegroundWindow(), self.ear.sounding
+        front = user32.GetForegroundWindow(), self.ear.sounding, self.ear.playing, frozenset(self.ear.sources)  # and who plays
         if front == self._front_seen and now - self._game_at < (1.0 if self._in_game() else 0.25):
             return
         self._game_at, self._front_seen = now, front
@@ -1421,11 +1421,15 @@ class LiquidGlassIsland(QWidget):
             scene = self.ear.scene
             if scene is None:  # nothing heard yet
                 scene = self._quiet_scene
-                if scene is None or scene.kind != self.game.kind:
-                    scene = self._quiet_scene = self.game.mind(48000)
+                this = (self.game.kind, "" if self.game.show else self.game.name)
+                if scene is None or self._quiet_of != this:
+                    scene, self._quiet_of = self.game.mind(48000), this
                     scene.quiet = 9.0
+                    self._quiet_scene, self.ear.still = scene, (this, scene)
+            elif self._quiet_scene is not None:
+                self._quiet_scene = self._quiet_of = self.ear.still = None
             if not self.game.show:  # nothing to do with the keys while somebody watches a film
-                self.hands.read(dt, scene.act in ("wheel", "plane", "heli", "boat"))
+                self.hands.read(dt, scene.act in ("wheel", "bike", "board", "plane", "heli", "boat"))
             if not self.game.show:
                 scene.wake = self._button_moved.emit  # a shot is drawn the moment it is heard
             scene.play(self.hands, dt)
@@ -1485,14 +1489,20 @@ class LiquidGlassIsland(QWidget):
                 draw_dot_play(p, wave.adjusted(0, 0, 8, 0), bars, self.anim_t)
             elif act == "aim":
                 draw_dot_scope(p, wave.adjusted(0, 0, 8, 0), self.stage.steer, self.stage.swing)
-            elif act in ("wheel", "plane", "heli"):
+            elif act in ("wheel", "bike", "board", "plane", "heli"):
                 draw_dot_road(p, wave.adjusted(0, 0, 8, 0), self.stage.road, self.stage.steer, self.stage.speed, self.stage.steer if act in ("plane", "heli") else None)
             else:
                 if self.stage.knocked_out:
                     bars = [0.0] * len(bars)  # a flat line
                 draw_dot_wave(p, wave, bars, len(bars), 7, 5.0, 3.5, self.anim_t, "listen")
             p.restore()
+        p.save()
+        if self.game is not None and self.stage.act == "swing":  # its thread ends at the edge of the glass
+            edge = QPainterPath()
+            edge.addRoundedRect(QRectF(cap_r), cap_r.height() / 2, cap_r.height() / 2)
+            p.setClipPath(edge, Qt.ClipOperation.IntersectClip)
         self.stage.draw(p, feet, 1.9 * ui_scale(), self.anim_t)
+        p.restore()
 
     # -- dragging the partner onto the cross switches it off
     def _pill_rect(self):

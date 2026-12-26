@@ -542,6 +542,9 @@ class MusicEar:
     DEAF = 12.0             # seconds until a silent device gets another chance
 
     def __init__(self):
+        self._peek = threading.Event()  # something was pressed: look at the game now
+        self.still = None         # (which game, the scene the UI uses as long as it has made no sound)
+        self._scene_of = None     # which game self.scene belongs to
         self.playing = False      # the robot should be on stage
         self.want_sound = False   # set by the UI while the robot is on stage
         self.heard = Heard()
@@ -586,7 +589,7 @@ class MusicEar:
 
     LOOK = 0.25       # seconds between looks of the recogniser
     GAME_SEE = 0.75   # seconds between tiny looks at the screen in a game: is a life lost?
-    GAME_WATCH = 1.2  # seconds between looks at what the picture shows: driving, aiming, a menu ...
+    GAME_WATCH = 0.35  # seconds between looks at what the picture shows. Below GAME_LOOK, so that it happens every time: about twice a second
     _blind = False
     GAME_LOOK = 0.40  # in a game: it needs the computer more than vixie does
 
@@ -597,33 +600,60 @@ class MusicEar:
         except Exception as e:
             print(f"[Music] Sound recogniser unavailable ({e}); dancing without instruments")
             return
-        last = seen = time.monotonic()
-        eye, watched = None, last
+        last = seen = watched = ended = time.monotonic()
+        eye, want, cost = None, False, 0.1  # want: something was pressed and the look for it has not happened yet
+        fails, blind_until = 0, 0.0
         while self._on:
-            time.sleep(self.LOOK if self.scene is None else self.GAME_LOOK)
-            mind, now = self._mind, time.monotonic()
+            pause = self.LOOK if self.scene is None and self.game is None else self.GAME_LOOK
+            wait = last + pause - time.monotonic()
+            if want:
+                wait = min(wait, ended + max(0.15, 1.5 * cost) - time.monotonic())
+            if self._peek.wait(max(0.01, wait)):
+                want = True
+            self._peek.clear()
+            game, now = self.game, time.monotonic()
+            mind = self._mind
+            if mind is None and game is not None:
+                mind = self.scene or self._still(game)  # a game without any sound is still there to be seen
+            gaming = isinstance(mind, GameMind) and game is not None and not game.show
+            turn = now - last >= 0.95 * pause  # the sounds have their own rhythm, a press must not disturb it
+            if self._blind or now < blind_until:
+                want = False
+            if gaming:
+                mind.look = self._peek.set
+                soon = want and now - ended >= max(0.15, 1.5 * cost)
+                if (soon or turn and now - watched > max(self.GAME_WATCH, 2.0 * cost)) and not self._blind and now >= blind_until:
+                    want = False
+                    try:
+                        eye = eye or Eye()
+                        scenes = eye.scene()
+                        if scenes:
+                            mind.watch(scenes, now - watched)
+                        fails = 0
+                    except FileNotFoundError as e:
+                        self._blind = True  # sounds and hands go on without it
+                        print(f"[Game] The picture recogniser is missing ({e})")
+                    except Exception as e:
+                        fails += 1
+                        blind_until = now + min(60.0, 5.0 * 2 ** fails)
+                        print(f"[Game] Skipped a look at the screen ({e})")
+                    watched, ended = now, time.monotonic()
+                    cost = ended - now
+            else:
+                want, fails, blind_until = False, 0, 0.0
+            if not turn:
+                continue
             dt, last = now - last, now
-            game = self.game
-            if isinstance(mind, GameMind) and game is not None and not game.soft and now - seen > self.GAME_SEE:
+            if gaming and not game.soft and now - seen > self.GAME_SEE:
                 seen = now
                 try:
                     eye = eye or Eye()
                     mind.see(*eye.look())
                 except Exception as e:
                     print(f"[Game] Skipped a look at the screen ({e})")
-            elif game is None:
-                eye = None
-            if isinstance(mind, GameMind) and game is not None and not game.show and now - watched > self.GAME_WATCH and not self._blind:
-                try:
-                    eye = eye or Eye()
-                    scenes = eye.scene()
-                    if scenes:
-                        mind.watch(scenes, now - watched)
-                except Exception as e:
-                    self._blind = True  # sounds and hands go on without it
-                    print(f"[Game] The picture recogniser is off ({e})")
-                watched = now
-            if mind is not None and mind.quiet < 0.3 and mind.t > 1.0:
+            elif game is None or game.show:
+                eye = None  # its tables are large: only while somebody plays
+            if mind is not None and mind is self._mind and mind.quiet < 0.3 and mind.t > 1.0:
                 try:
                     if isinstance(mind, GameMind):
                         found = tagger.groups(mind.recent, mind.rate, GAME_GROUPS)
@@ -636,6 +666,11 @@ class MusicEar:
                     self.talk += (found["speech"] - self.talk) * k
                 except Exception as e:
                     print(f"[Music] Recogniser skipped a look ({e})")
+
+    def _still(self, game):
+        """The scene of this very game while it is silent, never that of an earlier one."""
+        still = self.still
+        return still[1] if still and game is not None and still[0] == (game.kind, "" if game.show else game.name) else None
 
     def _all_quiet(self):
         """Has the program that played been paused or closed? In a gap between two songs it still says that it plays."""
@@ -699,7 +734,8 @@ class MusicEar:
                 game = self.game
                 if mind is not None and isinstance(mind, GameMind) != (game is not None):
                     drop_source()  # a game came or went: listen in the other way
-                if self.scene is not None and (game is None or self.scene.kind != game.kind):
+                this = None if game is None else (game.kind, "" if game.show else game.name)
+                if self.scene is not None and (game is None or self._scene_of != this):
                     self.scene = None
                     drop_source()
                 if now - checked > 3.0:  # headphones plugged in, devices switched
@@ -749,7 +785,11 @@ class MusicEar:
                             if game is None:
                                 mind = MusicMind(o.rate)
                             elif self.scene is None or self.scene.rate != o.rate:
-                                mind = self.scene = game.mind(o.rate)
+                                old = self.scene or self._still(game)
+                                mind = game.mind(o.rate)
+                                if isinstance(old, GameMind) and not game.show and old.kind == mind.kind and old.never == mind.never:
+                                    mind.remember(old)
+                                self.scene, self._scene_of = mind, this
                             else:
                                 mind = self.scene  # the game was only silent for a moment: it remembers
                             self._mind = mind

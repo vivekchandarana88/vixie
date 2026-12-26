@@ -149,7 +149,7 @@ class Game:
         self.name, self.kind, self.exclusive, self.soft = name, kind, exclusive, soft
 
     def mind(self, rate):
-        return GameMind(rate, self.kind)
+        return GameMind(rate, self.kind, vehicles_in(self.name, self.kind))
 
     def __eq__(self, other):
         return isinstance(other, Game) and (self.name, self.kind, self.exclusive, self.soft) == (other.name, other.kind, other.exclusive, other.soft)
@@ -224,20 +224,20 @@ def front_game(covers_screen, exclusive):
 
 # --------------------------------------------------------------------------- what is happening
 # How likely each act is in each kind of game, and what it does when nothing special is heard
-ACTS = ("pad", "wheel", "sword", "bow", "wand", "gloves", "cover", "aim", "horse", "plane", "heli", "ball", "pick", "boat")
+ACTS = ("pad", "wheel", "sword", "bow", "wand", "gloves", "cover", "aim", "horse", "plane", "heli", "ball", "pick", "boat", "knife", "swing", "swim", "bike", "board")
 LIKELY = {
-    "racing": ("wheel", {"wheel": 3.0}),
-    "open": ("pad", {"wheel": 1.5, "cover": 1.2, "plane": 1.2, "heli": 1.5, "boat": 0.8, "gloves": 0.4, "ball": 0.3}),
-    "western": ("pad", {"horse": 2.0, "cover": 1.4, "gloves": 0.4, "boat": 0.5}),
-    "shooter": ("cover", {"cover": 2.5, "wheel": 0.9, "heli": 0.9, "plane": 0.7}),
-    "sword": ("sword", {"sword": 2.5, "bow": 1.6, "horse": 1.6, "wand": 0.7}),
-    "magic": ("wand", {"wand": 2.0, "sword": 1.2, "bow": 1.0, "horse": 0.8, "plane": 0.0}),
-    "fight": ("gloves", {"gloves": 2.5, "sword": 0.5}),
-    "sport": ("ball", {"ball": 3.0}),
-    "build": ("pick", {"pick": 2.0, "sword": 0.6, "bow": 0.7, "boat": 0.6, "wheel": 0.5}),
+    "racing": ("wheel", {"wheel": 3.0, "bike": 3.0}),
+    "open": ("pad", {"wheel": 1.5, "cover": 1.2, "plane": 1.2, "heli": 1.5, "boat": 0.8, "gloves": 0.4, "ball": 0.3, "bike": 1.5, "swim": 1.0, "swing": 1.0, "knife": 0.8}),
+    "western": ("pad", {"horse": 2.0, "cover": 1.4, "gloves": 0.4, "boat": 0.5, "swim": 0.8, "knife": 0.8}),
+    "shooter": ("cover", {"cover": 2.5, "wheel": 0.9, "heli": 0.9, "plane": 0.7, "knife": 2.0, "bike": 0.6, "swim": 0.6, "swing": 0.4}),
+    "sword": ("sword", {"sword": 2.5, "bow": 1.6, "horse": 1.6, "wand": 0.7, "swim": 0.8, "swing": 0.8}),
+    "magic": ("wand", {"wand": 2.0, "sword": 1.2, "bow": 1.0, "horse": 0.8, "plane": 0.0, "swim": 0.8, "swing": 0.6}),
+    "fight": ("gloves", {"gloves": 2.5, "sword": 0.5, "swing": 2.0, "swim": 0.8}),
+    "sport": ("ball", {"ball": 3.0, "board": 2.0, "bike": 1.0}),
+    "build": ("pick", {"pick": 2.0, "sword": 0.6, "bow": 0.7, "boat": 0.6, "wheel": 0.5, "swim": 1.0, "swing": 0.4, "knife": 0.8}),
     "flight": ("plane", {"plane": 3.0, "heli": 3.0, "cover": 0.4}),
-    "boat": ("boat", {"boat": 2.5, "cover": 0.8, "sword": 0.6}),
-    "archer": ("bow", {"bow": 2.5, "sword": 0.6}),
+    "boat": ("boat", {"boat": 2.5, "cover": 0.8, "sword": 0.6, "swim": 1.0, "knife": 0.8}),
+    "archer": ("bow", {"bow": 2.5, "sword": 0.6, "swim": 0.8, "swing": 0.8}),
     "any": ("pad", {a: 1.0 for a in ACTS[1:] if a != "aim"}),
 }
 # Which sounds speak for which act, and how much
@@ -254,18 +254,47 @@ SPEAKS = {
     "ball": {"crowd": 1.0, "referee": 0.8},
     "pick": {"tools": 1.2},
     "boat": {"water": 0.9},
+    "bike": {"engine": 1.0, "skid": 1.0},
+    "knife": {}, "swing": {}, "swim": {}, "board": {},
     "aim": {},
 }
+SEEN_ONLY = ("knife", "swing", "swim", "bike", "board")  # no sound tells these from others: the picture has to show them
+SAME = {"aim": "gun", "down": "menu", "none": "foot", "climb": "foot"}  # scenes that mean the same for vixie
 # Heavy steps and blows sound a little like arrows, hooves and fire too: a faint hint does not count
 FAINT = {"bow": 0.50, "horse": 0.42, "wand": 0.36, "pick": 0.30}
 STAYS = {"wheel": 7.5, "cover": 7.0, "horse": 4.0, "plane": 6.0, "heli": 5.0, "ball": 8.0}  # seconds an act outlasts its sound; else 5
 # Things one sits in. Traffic, a passing helicopter or a river sound just the same from outside (measured in GTA), so in
 # games where one also walks the player's hands have to say that they drive
-SEATS = ("wheel", "plane", "heli", "boat")
+SEATS = ("wheel", "bike", "plane", "heli", "boat")
 ON_FOOT = ("open", "western", "shooter", "sword", "magic", "build", "any")
+# What one can sit in, game by game. A big gun near the camera looks like a dashboard, and W with taps on A and D is how one
+# walks: so a game without cars must never show one. Games that are not listed can have everything their kind has
+VEHICLES = {
+    (): ("valorant", "cs2", "csgo", "rainbowsix", "overwatch", "doom", "doometernal", "doomthedarkages", "marvelrivals", "marvel-win64", "left4dead", "payday", "deadlock", "escapefromtarkov", "titanfall", "thedivision",
+         "terraria", "stardew", "planetcoaster", "thesims", "ts4_", "simcity", "cities", "anno", "theforest", "7daystodie"),
+    ("wheel",): ("r5apex", "apex", "destiny2", "borderlands", "helldivers", "metro", "thefinals", "discovery-", "freefire", "cyberpunk2077", "mafia", "lapdnoire", "lanoire", "daysgone", "dyinglight", "satisfactory",
+                 "factorygame", "factorio", "farmingsimulator", "enshrouded", "astroneer", "noman", "nms"),
+    ("wheel", "boat"): ("tslgame", "pubg", "sleepingdogs", "hkship", "saintsrow", "watchdogs", "watch_dogs", "crysis"),
+    ("wheel", "heli"): ("squad", "hll-", "deltaforce"),
+    ("plane",): ("warframe",),
+    ("boat",): ("minecraft", "javaw", "valheim", "raft", "sonsoftheforest", "subnautica", "rdr2", "rdr.exe", "redemption", "conansandbox"),
+}
+
+
+def vehicles_in(name, kind):
+    """The seats this game has, or None when nothing is known about it."""
+    if name == "browser":
+        return {"racing": ("wheel",), "flight": ("plane", "heli"), "boat": ("boat",), "any": None}.get(kind, ())
+    base = os.path.splitext((name or "").lower())[0]
+    packed = base.replace(" ", "").replace("_", "").replace("-", "")
+    hits = [(len(w), seats) for seats, games in VEHICLES.items() for w in games
+            if (re.fullmatch(re.escape(w) + r"r?(2k)?\d*", packed) if w in WHOLE else base == w or w in name.lower())]
+    return max(hits, key=lambda q: q[0])[1] if hits else None
+
+
 AIMS = {"open": "aim", "western": "aim", "shooter": "aim", "archer": "bow"}  # what holding the left trigger aims
 # How long after the press the game has to answer with a sound, seconds. A bow answers when the button is let go
-ANSWERS = {"sword": 0.40, "gloves": 0.35, "pick": 0.40, "bow": 0.35, "wand": 0.70}
+ANSWERS = {"sword": 0.40, "knife": 0.30, "gloves": 0.35, "pick": 0.40, "bow": 0.35, "wand": 0.70}
 ENOUGH = 0.16   # evidence an act needs
 HOLD = 2.5      # seconds an act lasts at least
 # Events: sound, how clear it must be, seconds until the same can happen again
@@ -277,9 +306,12 @@ class GameMind:
     """Fed with the sound of the game and, two or three times a second, with what the recogniser makes of it."""
     BARS, SIZE = 26, 1024
 
-    def __init__(self, rate, kind="any"):
+    def __init__(self, rate, kind="any", seats=None):
+        """seats: what one can sit in in this game, see VEHICLES. None: everything its kind has."""
         from vixie_ears import SoundTagger
         self.rate, self.kind = rate, kind
+        self.never = () if seats is None else tuple(a for a in SEATS if a not in seats and not (a == "bike" and "wheel" in seats))
+        self.likely = {a: w for a, w in LIKELY[kind][1].items() if a not in self.never}
         self.recent = np.zeros(SoundTagger.need(rate), np.float32)  # the last second, for the recogniser
         self.t = 0.0
         self.quiet = 0.0
@@ -317,43 +349,71 @@ class GameMind:
         # A press alone is no shot: with a knife in the hand, an empty gun, in a menu or knocked out nothing is fired.
         # So a shot is a press and, right after it, the bang of the game itself
         self.clock, self.wake = time.perf_counter, None  # wake: called when a bang is heard
-        self.bang, self._bang_done, self._press, self._waiting = -9.0, -9.0, -9.0, -9.0
+        self.look, self._held, self._firing = None, False, False  # look: called when something is pressed. The press only says when to look, never what to do
+        self.bang, self._bang_done, self._press, self._open = -9.0, -9.0, -9.0, False
         self.gun = 0.5                    # is there a gun in the player's hands? 0..1
         self._env = np.zeros(14, np.float32)
         self._half = None                 # a loud moment at the very end of a piece of sound
         self._loud = [(-9.0, 0.0)]        # the last second of loudness: (when, how loud)
         self._pressed = 0
         self._asks, self._was_held = [], False  # presses the game has not answered yet: (when, how loud it was before)
-        self._aimed = False
+        self._aimed = self._plays = self._own = False
         self.shooting, self._shoot_left = False, 0.0  # the player fires, without looking through the sights
+
+    def remember(self, old):
+        """The same game on another speaker, or its first sound: what was seen so far still counts."""
+        for name in ("seen", "place", "_place_age", "gun", "act", "age", "pad", "driving", "hits", "events", "event", "_safe_t"):
+            setattr(self, name, getattr(old, name))
+        self.seen = dict(old.seen)
 
     def watch(self, scenes, dt):
         """scenes: what one look at the picture says, see vixie_eyes. Pictures decide where one is; sounds only help."""
-        likely = LIKELY[self.kind][1]
-        scenes = dict(scenes)
-        scenes["menu"] = scenes.get("menu", 0.0) + scenes.pop("down", 0.0)
-        if self.kind != "any":  # the kind of game is known: a knight's game has no aeroplanes
-            for n in scenes:
-                if likely.get(n, 0.0) <= 0.0 and n not in ("foot", "menu") and not (n == "aim" and (AIMS.get(self.kind) == "aim" or self.kind in ("build", "boat"))):
-                    scenes[n] *= 0.03
-            total = sum(scenes.values()) or 1.0
-            scenes = {n: v / total for n, v in scenes.items()}
-        k = 1.0 - math.exp(-min(dt, 3.0) / 1.1) if self.seen and self._place_age < 6.0 else 1.0
-        self.seen = {n: self.seen.get(n, 0.0) + (v - self.seen.get(n, 0.0)) * k for n, v in scenes.items()}
+        likely = self.likely
+        found, scenes = scenes, {}
+        for n, v in found.items():
+            n = SAME.get(n, n)
+            scenes[n] = scenes.get(n, 0.0) + v
+        for n in scenes:
+            if n in self.never:
+                scenes[n] = 0.0
+            elif self.kind != "any" and likely.get(n, 0.0) <= 0.0 and n not in ("foot", "menu") and not (n in ("gun", "scope", "knife") and (AIMS.get(self.kind) == "aim" or self.kind in ("build", "boat"))):
+                scenes[n] *= 0.03  # the kind of game is known: a knight's game has no aeroplanes
+            elif n in SEATS and self.kind in ON_FOOT and self.proof[n] < 0.10 and not (self.driving and self.pad):
+                scenes[n] *= 0.45  # it looks like a seat, but nothing of it is heard: only a very clear picture counts
+        total = sum(scenes.values()) or 1.0
+        scenes = {n: v / total for n, v in scenes.items()}
+        fresh = not self.seen or self._place_age > 6.0
+        for n in set(scenes) | set(self.seen):
+            v, old = scenes.get(n, 0.0), self.seen.get(n, 0.0)
+            # What is in the hands changes in a moment. Getting into a car takes longer, and one wrong look must not do it
+            tau = 1.1 if v > old and (n in SEATS or n in SEEN_ONLY and n != "knife") else 0.45
+            self.seen[n] = v if fresh else old + (v - old) * (1.0 - math.exp(-min(dt, 3.0) / tau))
         self._place_age = 0.0
         best = max(self.seen, key=self.seen.get)
         if self.seen[best] > 0.55:
             self.place = best
         elif self.seen.get(self.place, 0.0) < 0.30:
             self.place = ""
-        here = "foot" if self.place == "aim" else self.place
+        armed = self.place in ("gun", "scope")
+        here = "foot" if armed else self.place
+        if armed:
+            self.gun = 1.0
+        elif self.place in ("knife", "foot", "menu", *SEATS):
+            self.gun = 0.0  # it sees that there is none, whatever is pressed
         usual = LIKELY[self.kind][0]
         if here in self.proof and (likely.get(here, 0.0) > 0.0 or self.kind == "any") and not (self.aiming or self.shooting):
-            if self.act != here and self.age > 0.8:
+            if self.act != here and (self.age > 0.8 or here == "knife"):
                 self.act, self.age = here, 0.0
-        elif here == "foot" and self.kind in ON_FOOT and self.act in SEATS:
+        elif here == "foot" and (self.kind in ON_FOOT or self.act in SEEN_ONLY) and self.act in (*SEATS, *SEEN_ONLY):
             self.driving = 0.0
             self.act, self.age = usual, 0.0
+        if armed and AIMS.get(self.kind, "aim") == "aim" and self.act not in ("gun", "aim"):
+            self.act, self.age = "gun", 0.0  # it holds what the player holds
+
+    def _instead(self, usual):
+        """The gun is put away: straight to what is seen now, without anything in between."""
+        here = self.place if self._place_age < 3.0 else ""
+        return here if here in self.proof and (self.likely.get(here, 0.0) > 0.0 or self.kind == "any") else usual
 
     def _attack(self, hands, dt):
         """The robot strikes or fires in the moment the button goes down, not when the sound arrives."""
@@ -361,7 +421,7 @@ class GameMind:
         presses = hands.clicks + (getattr(hands, "others", 0) if self.act in ANSWERS and self.act != "bow" else 0)
         new = 0 if self._clicks is None else max(0, presses - self._pressed)  # all presses since the last picture, however short
         self._clicks, self._pressed = hands.clicks, presses
-        if self.place in ("menu", *SEATS) or self.act in SEATS or self.act not in ("aim", "gun", "cover", "sword", "gloves", "pick", "bow", "wand"):
+        if self.place in ("menu", *SEATS) or self.act in SEATS or self.act not in ("aim", "gun", "cover", "sword", "knife", "gloves", "pick", "bow", "wand"):
             return
         if self.act not in ANSWERS:
             self._asks, self._was_held = [], hands.attack
@@ -376,8 +436,8 @@ class GameMind:
         if self._asks:
             at, before = self._asks[0]
             answer = max((v for t, v in self._loud if at < t < at + wait), default=0.0)
-            # Louder than just before. A game without any sound cannot answer, there the press has to do
-            if answer > 1.45 * before + 0.03 * self._peak or self.t == 0.0 or self.quiet > 8.0:
+            # Louder than just before. A game without any sound cannot answer: there it has to see the thing in the hands
+            if answer > 1.45 * before + 0.03 * self._peak or (self.t == 0.0 or self.quiet > 8.0) and self.place == self.act:
                 self._asks.pop(0)
                 self.hits, self.hit, self._fire_t, self._since_hit = self.hits + 1, 1.0, 0.0, 0.0
 
@@ -385,20 +445,33 @@ class GameMind:
         """True in the moment the player's own gun goes off."""
         now, bang = self.clock(), self.bang
         if self._clicks is not None and hands.clicks != self._clicks:
-            self._press = now
-        self.gun = min(0.5, self.gun + dt / 16.0) if self.gun < 0.5 else self.gun
-        if bang > self._bang_done and bang > self._press - 0.03 and (hands.attack or bang - self._press < 0.25) and now - bang < 0.4:
-            self._bang_done = bang
-            if self.gun >= 0.5:
-                return True
-            self._waiting = now  # after a knife: only when the recogniser says that it was a gun
-        if self._waiting > 0.0 and self.gun >= 1.0 and now - self._waiting < 0.9:
-            self._waiting = -9.0
+            self._press, self._open = now, True
+        if not hands.attack:
+            self._own = False
+        looks = self._place_age < 3.0
+        if looks and self.place in ("knife", "menu", *SEATS):
+            self._open, self._own, self._bang_done = False, False, bang
+            return False  # somebody else fired
+        if looks and self.place and self.place not in ("gun", "scope") and self.proof["cover"] < 0.25 and self.seen.get("gun", 0.0) + self.seen.get("scope", 0.0) < 0.15:
+            if self._open and now - self._press > 0.45:
+                self._open = False
+            return False  # a thump, but neither the eyes nor the ears know of a gun. The next look may still find one
+        if self.gun < 0.5 and not looks:
+            self.gun = min(0.5, self.gun + dt / 8.0)
+        soon = 0.17  # a gun answers at once; what bangs later belongs to somebody else
+        if bang > self._bang_done and bang > self._press - 0.03 and (bang - self._press < soon or hands.attack and (self.gun >= 1.0 or self._own and self.proof["cover"] >= 0.25)) and now - bang < 0.4:
+            self._bang_done, self._open, self.gun, self._own = bang, False, 1.0, True  # _own: a burst that began with the player's shot
             return True
+        if self._open and now - self._press > 0.30:  # no bang at all: a knife, an empty gun, a menu, knocked out
+            self._open, self.gun = False, self.gun if looks and self.place in ("gun", "scope") else max(0.0, self.gun - 0.5)
         return False
 
     def play(self, hands, dt):
         """What the player's hands say, with every picture."""
+        if hands.aim != self._held or self._clicks is not None and hands.clicks != self._clicks:
+            if self.look is not None:
+                self.look()
+        self._held, self._firing = hands.aim, hands.attack
         if hands.pad and (hands.raw_gas > 0.2 or hands.raw_brake > 0.2 or abs(hands.steer) > 0.2 or abs(hands.forward) > 0.3):
             self.pad = True
         elif hands.typing:
@@ -420,6 +493,8 @@ class GameMind:
                 self._gas_t = min(self._gas_t, 2.4)
         self.driving = max(0.0, self.driving - dt)
         self._place_age += dt
+        self._plays = True
+        self.age += dt
         if hands.paused:  # the next look says whether a menu opened or closed
             self.place, self._aim_t, self._aim_left = "menu", 0.0, 0.0
         if self._place_age > 6.0:
@@ -434,16 +509,16 @@ class GameMind:
             self.driving = max(self.driving, 3.0)
         elif self.place not in ("", "menu"):
             self.driving = self._gas_t = 0.0
-        if self._gas_t > (0.6 if self.driving else 2.6):
-            self.driving = 14.0
-        if self._walk_t > 2.0:
+        if self._gas_t > (0.6 if self.driving else 2.6) and (self.pad or self.proof["wheel"] > 0.30 and self._place_age > 6.0):
+            self.driving = 14.0  # the hands of somebody who drives. They only support what is seen or heard
+        if self._walk_t > 2.0 or len(self.never) == len(SEATS):
             self.driving = 0.0
-        what = AIMS.get(self.kind) or ("aim" if self.kind == "any" and self.proof["cover"] > 0.25 else None)
+        what = AIMS.get(self.kind) or ("aim" if self.kind == "any" and self.proof["cover"] > 0.25 or self.kind in ("any", "build", "boat") and self.place in ("gun", "scope") else None)
         if what is None:
             self.aiming = self.shooting = self._aimed = False
             self._aim_t = self._aim_left = self._shoot_left = 0.0
             if self.act in ("gun", "aim"):
-                self.act, self.age = LIKELY[self.kind][0], 0.0
+                self.act, self.age = self._instead(LIKELY[self.kind][0]), 0.0
         else:
             if self.place:
                 seated = self.place in SEATS or self.place == "menu"
@@ -453,8 +528,8 @@ class GameMind:
             self._on_foot = 8.0 if self._walk_t > 0.5 or self.aiming or self.proof["cover"] > 0.25 else 0.0 if hands.raw_gas > 0.35 and self.proof["cover"] < 0.12 else max(0.0, self._on_foot - dt)
             # With the mouse the right button only aims. On a controller the same trigger is the brake of a car: look twice
             patience = 0.8 if what != "aim" else 0.28 if self.pad and self.kind != "shooter" else 0.0 if self.kind == "shooter" else 0.06
-            gun = what != "aim" or self.gun >= 0.5 or self.place == "aim"  # a knife has no sights
-            self._aim_t = self._aim_t + dt if hands.aim and gun and not seated and (what == "aim" or self.pad) else 0.0
+            gun = what != "aim" or (self.gun >= 1.0 or self.proof["cover"] > 0.25 if self._place_age > 3.0 or not self.place else self.place in ("gun", "scope"))  # a knife has no sights
+            self._aim_t = self._aim_t + dt if (hands.aim or self.place == "scope") and gun and not seated and (what == "aim" or self.pad) else 0.0
             stays = 4.0 if what != "aim" else 1.4 if self.pad and self.kind != "shooter" else 0.30
             if self._aim_t > patience:
                 self._aim_left, self._aimed = stays, True
@@ -468,12 +543,15 @@ class GameMind:
             if fired:
                 self.hits, self.hit, self._since_hit = self.hits + 1, 1.0, 0.0
             self.shooting = self._shoot_left > 0.0 and not seated and not self.aiming
+            held = self.place in ("gun", "scope") and self._place_age < 3.0
             if self.aiming and self.act != what:
                 self.act, self.age = what, 0.0
             elif self.shooting and self.act != "gun":
                 self.act, self.age = "gun", 0.0
-            elif self.act == "aim" and not self.aiming or self.act == "gun" and not self.shooting:
-                self.act, self.age = ("cover" if self.proof["cover"] > ENOUGH or self.kind == "shooter" else LIKELY[self.kind][0]), 0.0
+            elif held and what == "aim" and self.act in ("aim", "cover") and not self.aiming:
+                self.act, self.age = "gun", 0.0
+            elif not held and (self.act == "aim" and not self.aiming or self.act == "gun" and not self.shooting):
+                self.act, self.age = self._instead("cover" if self.proof["cover"] > ENOUGH or self.kind == "shooter" else LIKELY[self.kind][0]), 0.0
         self._attack(hands, dt)
 
     def see(self, down, hurt):
@@ -548,10 +626,10 @@ class GameMind:
         half, self._half = self._half, None
         if half is not None and self._thump(np.concatenate((half[1], x))[:1024]):
             self.bang = half[0]
-            self._wake_up()
+            self._bang_heard()
         for i in range(len(self._env), len(env)):
             when = end - (len(env) - i) * 0.004
-            if when - self.bang < 0.055 or env[i] < 0.30 * self._peak or env[i] < 1.8 * env[i - 12:i - 1].mean() + 2e-3:
+            if when - self.bang < 0.055 or env[i] < 0.10 * self._peak or env[i] < 1.8 * env[i - 12:i - 1].mean() + 2e-3:  # silenced guns are quiet
                 continue
             a = (i - len(self._env)) * hop
             if len(x) - a < 640:  # too little of it is here to judge: the next piece of sound decides
@@ -559,13 +637,18 @@ class GameMind:
                 break
             if self._thump(x[a:a + 1024]):
                 self.bang = when
-                self._wake_up()
+                self._bang_heard()
         self._env = env[-14:]
 
     def _thump(self, piece):
         """A shot has weight below 500 Hz, a blade in the air has none."""
         power = np.abs(np.fft.rfft(piece * np.hanning(len(piece)))) ** 2
         return power[:max(2, int(500 * len(piece) / self.rate))].sum() > 0.10 * power.sum()
+
+    def _bang_heard(self):
+        """Drawn at once only when the player may have fired it. In a loud fight every other bang would cost pictures for nothing."""
+        if self._firing or self.clock() - self._press < 0.3:
+            self._wake_up()
 
     def _wake_up(self):
         try:
@@ -574,22 +657,14 @@ class GameMind:
         except RuntimeError:
             self.wake = None  # vixie is closing
 
-    def _hands_full(self, shot):
-        """The recogniser has listened too: was the last press a gun? It answers late, but it knows the sound."""
-        since = self.clock() - self._press
-        if shot >= 0.20 and since < 1.3:
-            self.gun = 1.0
-        elif shot < 0.10 and 0.30 < since < 1.0:
-            self.gun = max(0.0, self.gun - 0.40)
-
     def hear(self, found, dt):
         """found: score 0..1 of each group in vixie_ears.GAME_GROUPS."""
-        self._hands_full(found.get("shot", 0.0))
         dt = min(dt, 1.5)
-        self.age += dt
+        if not self._plays:
+            self.age += dt  # else play() counts, also while the game is silent
         if self.t > 2.0 and float(np.sqrt(np.mean(self.recent * self.recent))) < 0.10 * self._peak:
             found = {}  # a loading screen: the recogniser turns up the volume and would imagine things
-        usual, likely = LIKELY[self.kind]
+        usual, likely = LIKELY[self.kind][0], self.likely
         for act in self.proof:
             now = max((found.get(s, 0.0) * w for s, w in SPEAKS[act].items() if found.get(s, 0.0) >= FAINT.get(act, 0.0) or act == usual), default=0.0)
             if act == "wheel":
@@ -608,6 +683,12 @@ class GameMind:
                     weight[a] = 0.0
             if self.act == "wheel" and self.proof["heli"] < 0.85:
                 weight["heli"] = 0.0  # the police is above the car
+        if self.kind == "shooter" and self.seen and self._place_age < 6.0:
+            for a in SEATS:
+                if self.seen.get(a, 0.0) < 0.20:
+                    weight[a] = 0.0  # it sounds a little like an engine, but there is nothing of the kind to see
+        for a in (*self.never, *SEEN_ONLY):
+            weight[a] = 0.0
         if self.place:
             for a in SEATS:
                 if a != self.place and (self.kind in ON_FOOT or self.place in SEATS):
@@ -617,7 +698,7 @@ class GameMind:
         self._relief(found, dt)
         best = max(weight, key=weight.get)
         now, clear = weight.get(self.act, 0.0), weight[best] > ENOUGH
-        if self.aiming or self.shooting or self.place == "menu":
+        if self.aiming or self.shooting or self.place in ("menu", "gun", "scope") or self.place == self.act and self._place_age < 3.0:
             pass  # the hands decide, and a menu changes nothing
         elif self.age > HOLD:
             if clear and best != self.act and (self.act == usual or weight[best] > 1.25 * now):
@@ -784,7 +865,7 @@ class Eye:
 
     def __init__(self):
         self._scenes = None
-        self._down = self._n = 0
+        self._down = self._n = self._black = 0
         self._usual = None
 
     def grab(self, whole=False, size=None):
@@ -870,7 +951,12 @@ class Eye:
         if self._scenes is None:
             self._scenes = SceneEyes()
         found = self.grab(True, (SIZE, SIZE))
-        return None if found is None else self._scenes.scenes(found)
+        if found is None:
+            return None
+        self._black = self._black + 1 if float(found.std()) < 1.0 else 0
+        if self._black >= 4:  # not a dark moment: Windows does not let anybody see this game
+            return None
+        return self._scenes.scenes(found)
 
     def look(self):
         """(lost a life, close to it). Every third look is for the edges."""
