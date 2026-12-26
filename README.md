@@ -34,6 +34,7 @@ It moves to your music.
 | Guitar, drums, keys or electronic sounds lead | Plays the same |
 | Somebody sings | Takes the microphone |
 | Only the beat | Jumps to it |
+| Calm music | Sways |
 | The song ends | Waves goodbye |
 
 Works with any player and any website. vixie listens to your computer, never to your microphone.
@@ -187,6 +188,7 @@ python -m venv .venv
 | `vixie_ui.py` | Liquid glass, controls, icons, vixie itself |
 | `vixie_music.py` | Beat, tempo and the sound your computer plays |
 | `vixie_ears.py` | Recognizes singing and instruments |
+| `vixie_mood.py` | How a sound feels, in five numbers: is this a song to dance to? |
 | `vixie_update.py` | Version number and updates |
 
 ## Made by

@@ -1144,7 +1144,7 @@ class _Silence:
 
 class _OwnTune:
     """What it plays for itself in the silence: a slow, quiet beat in the form the music arrives in."""
-    period, sure, energy, level, voice = 0.62, 0.7, 0.75, 0.42, 0.0
+    period, sure, energy, level, voice, pep = 0.62, 0.7, 0.75, 0.42, 0.0, 1.0
     sounding, singing, talking = True, False, False
 
     def __init__(self):
@@ -1202,6 +1202,7 @@ class Stage:
         self._key = [1, 6]
         self._beat = 0
         self._grip = 0.3        # how much it trusts the beat
+        self._pep = 0.4         # how much it dances: 0 sways, 1 jumps
         self._poked = False
         self._next = None
         self._still = 0.0
@@ -2072,11 +2073,12 @@ class Stage:
         # The body: down on the bass drum, up on the snare, leaning from side to side between them
         if on:
             self.squash.impulse((15.0 if bass else -5.0) * g)
-            self.lift.impulse(0.0 if bass else 13.0 * g)
+            self.lift.impulse(0.0 if bass else 13.0 * g * (self._pep if self.act == "jump" else 1.0))
             self.knob[1].impulse(-9.0 * g)
         lean = -1.5 * g * math.cos(math.pi * place)
         left, right = [-1.6, 9.6], [14.6, 9.6]
         act = self.act
+        self._pep = ease(self._pep, h.pep, dt, 0.5)
 
         if act == "drums":  # left stick on the bass beat, right stick on the snare beat
             left = [-1.6, 8.2 - 4.0 * self._strike(place % 2, 2)]
@@ -2108,8 +2110,10 @@ class Stage:
             left = [-2.6, 9.0 - 6.5 * min(1.0, self._reach * 1.3)]
         elif act == "jump":
             if on and not h.talking and not self._hello:
-                self.lift.impulse(66.0 * g)
-                self.squash.impulse(-14.0 * g)
+                self.lift.impulse(66.0 * g * self._pep)
+                self.squash.impulse(-14.0 * g * self._pep)
+            # Calm music: the feet stay on the ground and it sways, one side to the other in two beats
+            lean = lean * self._pep - 1.2 * (1.0 - self._pep) * math.cos(0.5 * math.pi * place) * (not h.talking)
             up = min(1.0, max(0.0, self.lift.value) / 2.5)
             left, right = [-2.4, 8.6 - 6.4 * up], [15.4, 8.6 - 6.4 * up]
         self.lean.set(max(-3.0, min(3.0, lean)))

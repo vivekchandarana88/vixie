@@ -12,6 +12,8 @@ import sys
 
 import numpy as np
 
+import vixie_mood
+
 # What vixie cares about -> YAMNet classes (numbers from its class map)
 GROUPS = {
     "singing": (24, 25, 26, 27, 28, 29, 30, 31, 32, 249, 250),  # singing, choir, chant, rapping, humming, vocal music
@@ -56,6 +58,8 @@ GAME_GROUPS = {
     "cry": (19, 21, 22),
     "scary": (276,),
 }
+# Asked together with GROUPS while music plays: what vixie_mood needs on top. All of it is in the model already
+MOOD_GROUPS = {**GROUPS, **vixie_mood.GROUPS}
 _CHOSEN = sorted({c for g in (*GROUPS.values(), *GAME_GROUPS.values()) for c in g})
 
 

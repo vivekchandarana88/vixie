@@ -1316,12 +1316,15 @@ class LiquidGlassIsland(QWidget):
     def _what_is_watched(self, now):
         """A film, a video or a podcast that plays now. Full screen or not, also in VLC and other players."""
         dt, self._watch_at = min(3.0, now - self._watch_at), now
-        if not (self.settings.get("videos", True) and self.settings.get("music_partner", True)):
-            return None
         ear = self.ear
+        if not (self.settings.get("videos", True) and self.settings.get("music_partner", True)):
+            ear.known_song = True  # nobody looks at titles: everything is taken for music, as the person wants it
+            return None
         try:
-            return self._watcher.look(vixie_watch.windows(_covers_screen), ear.sources, ear.sounding, ear.tune, ear.talk, vixie_sounds.in_a_call(), dt,
-                                      ear.running, ear.players)
+            show = self._watcher.look(vixie_watch.windows(_covers_screen), ear.sources, ear.sounding, ear.tune, ear.talk, vixie_sounds.in_a_call(), dt,
+                                      ear.running, ear.players, ear.mood)
+            ear.known_song = show is None and self._watcher.known_song
+            return show
         except Exception as e:
             print(f"[Watch] {e}")
             return None

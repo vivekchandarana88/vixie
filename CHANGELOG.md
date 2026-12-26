@@ -1,5 +1,12 @@
 # What is new
 
+## 1.9.9
+
+- **Fixed: dancing in sad scenes.** In a video whose title says nothing, vixie took music for a song after six seconds, also when somebody cried. Now it needs a real beat, and it remembers that somebody has just been talking. That helps with podcasts too, when the speaker pauses and only the music plays.
+- **Somebody clearly cries in a video:** vixie treats it as a movie and brings a tissue.
+- **New: calm music.** It keeps its feet on the ground and sways. The more the music drives, the higher it jumps.
+- In music apps nothing gets in the way of the singer, however rough the voice is.
+
 ## 1.9.8
 
 - **New eyes for games.** vixie learned from about 15,000 pictures of over 300 games. It tells a gun from a car much better, also in games it has never seen. It knows the knife in Valorant; in other games it often still takes it for a gun.

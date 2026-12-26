@@ -140,6 +140,7 @@ class Watcher:
         self._sure = {}      # (program, title) -> what the sound said about it
         self._talk_t = self._tune_t = 0.0
         self._last = None
+        self.known_song = False  # a music app plays, or the title says that it is a song
 
     def _alive(self, here, loud, running, players):
         """Does this program still play, even if nothing is to be heard at the moment?"""
@@ -166,10 +167,10 @@ class Watcher:
         if self._gone > self.GRACE or self._silent > longest:
             self.show, self._gone, self._spoke = None, 0.0, False
 
-    def look(self, windows, sources, sounding, tune, talk, in_call, dt, running=None, players=None):
+    def look(self, windows, sources, sounding, tune, talk, in_call, dt, running=None, players=None, mood=None):
         """windows: (program, title, covers the screen, in front) from front to back. sources: programs that make a sound now.
         tune, talk: how much music and how much speech the last seconds held, 0..1. running: programs whose sound is open, even
-        if silent. players: what programs say about themselves (vixie_media). Returns a Show or None."""
+        if silent. players: what programs say about themselves (vixie_media). mood: a vixie_mood.Mood. Returns a Show or None."""
         self._silent = 0.0 if sounding else self._silent + dt
         loud = {_base(s) for s in sources}
         running = None if running is None else {_base(s) for s in running}
@@ -194,6 +195,7 @@ class Watcher:
             if front or here in loud:
                 break
         if found is None:
+            self.known_song = any(_named(s, MUSIC_APPS) for s in loud)
             if self.show is not None and (loud or sounding or running is not None):
                 return self.show  # another tab or window is in front, it plays on
             if self._silent > 6.0:
@@ -207,10 +209,15 @@ class Watcher:
         key = (here, title)
         if key != self._last:
             self._last, self._talk_t, self._tune_t = key, 0.0, 0.0
+            if mood is not None:
+                mood.fresh()  # what was said in the last video says nothing about this one
+        self.known_song = kind.startswith("song")
         if kind.endswith("?") and sounding:
             self._tune_t = self._tune_t + dt if tune > 0.55 and talk < 0.25 else max(0.0, self._tune_t - dt)
             self._talk_t = self._talk_t + dt if talk > 0.50 and tune < 0.25 else max(0.0, self._talk_t - dt)
-            if kind == "video?" and self._tune_t > 6.0:
+            if kind == "video?" and mood is not None and mood.sad > 0.6 and self._sure.get(key) != "movie":
+                self._sure[key] = "movie"  # somebody cries: that is a story
+            elif kind == "video?" and self._tune_t > 6.0 and self._sure.get(key) != "movie" and (mood is None or mood.song):
                 self._sure[key] = "song"
             elif kind == "song?" and self._talk_t > 16.0:
                 self._sure[key] = "podcast"
@@ -240,6 +247,15 @@ class WatchMind(GameMind):
         self.tune = 0.0
         self.song = 0.0    # seconds a song has been playing in the film
         self.slow = 0.0    # seconds without anything happening
+        self.pulse = None  # a video may turn out to be a song: then its beat says so
+        if kind == "video":
+            from vixie_music import MusicMind
+            self.pulse = MusicMind(rate)
+
+    def feed(self, x):
+        super().feed(x)
+        if self.pulse is not None and len(x):
+            self.pulse.feed(x)
 
     def play(self, hands, dt):
         pass

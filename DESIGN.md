@@ -1,6 +1,6 @@
 ---
 name: vixie design system
-version: 1.4.3
+version: 1.4.4
 made_for: vixie, its website, and anything that should look like it
 color:
   ink: "#FFFFFF"            # text and icons, always with one of the alphas below
@@ -58,14 +58,14 @@ sound: {default: on, switch: one for all, busy-with-itself: 0.4, played-with: 1.
 
 # vixie design system
 
-One look, from one idea: **a piece of clear glass with a small pixel character living in it.**
+One look, from one idea: **a piece of liquid glass with a small pixel character living in it.**
 The glass is soft and physical. Everything drawn on it is made of dots and pixels. That contrast is the style.
 
 The block above holds the exact values. If a sentence below and a value above disagree, the value wins.
 
 ## 1. Five rules
 
-1. **Glass is clear, never foggy.** You must recognize what is behind it.
+1. **Glass is liquid, never foggy.** It bends what is behind it, most of all at the edge, and you still recognize it. A see-through pill that bends nothing is not our glass.
 2. **One font, one weight.** Geist Pixel for every word. Make text bigger or softer to change its importance, never bold.
 3. **Everything you can press is a pill.** Cards are rounded, buttons are fully round.
 4. **Nothing appears or disappears suddenly.** Everything moves on a spring and can turn around halfway.
@@ -165,12 +165,12 @@ Every movement is a spring: *response* is how fast, *damping* is how much it bou
 | appear | Windows and cards arriving | 0.42 | 0.80 | `var(--t-appear) var(--s-appear)` |
 | vanish | Everything that leaves | 0.42 | 1.00 | `var(--t-vanish) var(--s-vanish)` |
 | height | Something grows or shrinks | 0.50 | 0.80 | `var(--t-height) var(--s-height)` |
-| wobble | Glass after a drag, the robot | 0.46 | 0.30 | `var(--t-wobble) var(--s-wobble)` |
+| wobble | Glass after a drag | 0.46 | 0.30 | `var(--t-wobble) var(--s-wobble)` |
 
 - **Appear:** from 90% size and 10 px lower, to full size, while fading in. **Leave:** the same way back, without a bounce.
 - **On the web, glass stands still.** Only what is inside it glides in, from 36 px lower, while fading in. A browser works out the whole bending again for every step of a glass that grows or fades, and scrolling freezes.
 - **Change of content:** the old picture melts into the new one in 0.30 s. Never cut.
-- **Idle:** at most one quiet movement, such as a breathing dot or the robot blinking.
+- **Idle:** at most one quiet movement, such as a breathing dot or vixie blinking.
 - If the person asked for less motion (`prefers-reduced-motion`), use fades only: no sliding, no bounce, no ripple.
 
 ## 8. Components
@@ -194,7 +194,7 @@ Every movement is a spring: *response* is how fast, *damping* is how much it bou
 
 ## 9. The character
 
-In texts it is called vixie, never a robot (see [TONE.md](TONE.md)). It is drawn as a white pixel robot with a black visor, two pill-shaped eyes and two antenna knobs. It shows the state, so people don't have to read it.
+It is called vixie, and nothing else (see [TONE.md](TONE.md)). It is a small white pixel figure with a black visor, two pill-shaped eyes and two antenna knobs. It shows the state, so people don't have to read it.
 
 ```
 .WWS.....WWS.        W  shell          #FAFAFC
@@ -216,24 +216,25 @@ WWWWWW.WWWSSS
 ```
 
 - Ready: it looks around and blinks. Listening: the knobs bounce and the slot glows red with the voice. Thinking: it looks up. Done: smiling eyes, green slot.
-- Always draw it with sharp square pixels, at whole-number sizes. Never smooth, tilt, outline or recolor it.
-- One robot per view. It is a character, not a pattern.
+- In pictures and on pages, draw it with sharp square pixels, at whole-number sizes. Only in the small bubble it is scaled down softly. Never outline or recolor it.
+- One vixie per view. It is a character, not a pattern. The exception is a picture that shows all its moves.
+- It moves on springs of its own, a little different for a jump, a lean and the knobs. The knobs swing on longest.
 
-### Its four moments
+### When it joins in
 
 vixie joins in with **Music, Videos, Games** and in your **Free time**. The same four words, in this order, everywhere: in the settings, the right-click menu and on the website. Each has its own switch.
 
-| Moment | What it does |
+| When | What it does |
 |---|---|
-| Music | Plays the instrument that leads, or dances. Nothing else |
+| Music | Plays the instrument that leads, or dances. Calm music: it sways. Nothing else |
 | Videos | 3D glasses and popcorn. It feels what the scene feels: one scene, one thing (tissue, cushion, flag, blanket). A microphone for podcasts |
 | Games | Does what the player does, when the game confirms it: drives, shoots, aims, flies, swims, falls over. It has to see it or hear it: a key alone changes nothing |
 | Free time | Its moods, see below |
 
-- The same gestures in every moment: drag moves it, the X switches it off, a click plays with it, a right-click shows the switches.
+- The same gestures everywhere: drag moves it, the X switches it off, a click plays with it, a right-click shows the switches.
 - Speaking is separate. That bubble always sits at the top center.
-- It changes with the person, within about a second. A pause, a closed window or a new song never leaves the old moment standing.
-- The moments never mix: a song never brings popcorn, and a film score never brings a guitar.
+- It changes with the person, within about a second. A pause, a closed window or a new song never leaves the old move standing.
+- They never mix: a song never brings popcorn, and a film score never brings a guitar.
 
 ### Its moods
 
@@ -249,7 +250,7 @@ With nothing to do it stands still and looks at the mouse. Now and then it does 
 
 - Never the same mood twice in a row, never a fixed order.
 - Work comes first: while it listens or thinks there are no moods.
-- A mood is 2 to 7 seconds long. Eyes, lean and arms tell it; props are one or two colors, small signs (z, ?, a heart, a note) are white and fade while they rise.
+- A mood is 1.3 to 7 seconds long. Eyes, lean and arms tell it; props are one or two colors, small signs (z, ?, a heart, a note) are white and fade while they rise.
 
 ### Its sounds
 
@@ -452,7 +453,7 @@ body::after {
 ```
 
 ```js
-// Dot-matrix icons and the robot, drawn from the text grids in this file.
+// Dot-matrix icons and vixie, drawn from the text grids in this file.
 export function dots(rows, pitch = 1.7) {
   const w = rows[0].length, h = rows.length, r = pitch * .46;
   const c = rows.flatMap((row, y) => [...row].map((ch, x) => ch === "#"
@@ -553,4 +554,4 @@ When you build something in this style:
 
 ## 15. License
 
-The text and code in this file are part of vixie and use its license, GPL 3. Geist Pixel has its own license, the SIL Open Font License. The name vixie and the robot belong to this project: please give your own product its own character.
+The text and code in this file are part of vixie and use its license, GPL 3. Geist Pixel has its own license, the SIL Open Font License. The name vixie and its character belong to this project: please give your own product its own character.

@@ -19,8 +19,9 @@ import vixie_media
 import vixie_sounds
 import numpy as np
 
-from vixie_ears import GAME_GROUPS, USUAL, SoundTagger
+from vixie_ears import GAME_GROUPS, MOOD_GROUPS, USUAL, SoundTagger
 from vixie_games import Eye, GameMind, path_of_process
+from vixie_mood import Mood
 from vixie_watch import says
 
 _ole = ctypes.WinDLL("ole32")
@@ -522,7 +523,7 @@ def _programs(output, running=None):
 class Heard:
     """One consistent moment of music, handed from the listening thread to the screen."""
     __slots__ = ("bars", "level", "low", "mid", "high", "voice", "energy", "place", "period", "sure", "at", "sounding",
-                 "singing", "talking", "lead")
+                 "singing", "talking", "lead", "pep")
 
     def __init__(self):
         self.bars = [0.0] * MusicMind.BARS
@@ -531,6 +532,7 @@ class Heard:
         self.at = 0.0
         self.sounding = self.singing = self.talking = False
         self.lead = None  # drums, guitar, keys or dj
+        self.pep = 1.0    # 0: sways quietly, 1: dances with everything it has
 
 
 class MusicEar:
@@ -557,6 +559,8 @@ class MusicEar:
         self._mind = None  # shared with the recogniser thread
         self.report = None  # called with an unexpected error
         self.tune = self.talk = 0.0  # how much music and how much speech the last seconds held
+        self.mood = Mood()           # the five values, for songs and for videos nobody knows anything about
+        self.known_song = False      # set by the UI: a music app plays, or the title says it is a song
         self.sources = set()         # the programs that make a sound now
         self.running = None          # the programs whose sound is open, even while they are silent; None: not known
         self.ask_now = False         # set by the UI: the game has just been left, look at once who plays
@@ -571,6 +575,9 @@ class MusicEar:
         if m is not None:
             h.sounding = m.quiet < self.HUSH
             h.singing, h.talking, h.lead = m.character.singing, m.character.talking, m.character.lead
+            h.pep = self.mood.pep
+            if not self.known_song and (self.mood.valence < -0.25 or self.mood.speech > Mood.TALKED) and not self.mood.drives:
+                h.singing, h.lead = False, None  # somebody cries or has just been talking: no concert
             h.bars = m.bars.tolist()
             h.level, h.low, h.mid, h.high, h.voice, h.energy = m.level, m.low, m.mid, m.high, m.voice, m.energy
             h.place, h.period, h.sure = m.beat.place, m.beat.period, m.beat.sure
@@ -658,9 +665,13 @@ class MusicEar:
                     if isinstance(mind, GameMind):
                         found = tagger.groups(mind.recent, mind.rate, GAME_GROUPS)
                         mind.hear(found, dt)
+                        pulse = getattr(mind, "pulse", None)  # only a video that may be a song has one
                     else:
-                        found = tagger.groups(mind.recent, mind.rate)
+                        found = tagger.groups(mind.recent, mind.rate, MOOD_GROUPS)
                         mind.character.hear(found, dt)
+                        pulse = mind
+                    if pulse is not None:
+                        self.mood.hear(found, pulse.low, pulse.beat.sure, mind.level, dt, self.known_song)
                     k = 1.0 - math.exp(-min(dt, 1.5) / 3.0)  # slowly: what kind of thing is playing
                     self.tune += (max(found["music"], found.get("singing", 0.0)) - self.tune) * k
                     self.talk += (found["speech"] - self.talk) * k
