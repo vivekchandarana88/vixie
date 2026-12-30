@@ -36,4 +36,4 @@ Removing vixie
 Uninstall it in Windows Settings > Apps > Installed apps. The uninstaller asks whether to delete your
 settings as well. The Microsoft Store version removes its settings by itself.
 
-Questions: https://github.com/vivekchandarana88/vixie/issues
+Questions: support@vivekchandarana.in
