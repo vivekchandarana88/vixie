@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/icon.png" width="96" alt="vixie icon"></p>
 <h1 align="center">vixie<sup><sub>™</sub></sup></h1>
 <p align="center">A deskmate for Windows.<br>Company for music, movies and games.</p>
-<p align="center"><a href="https://github.com/vivekchandarana88/vixie/releases/latest"><b>Download</b></a></p>
+<p align="center"><a href="https://github.com/vivekchandarana88/vixie/releases/latest"><b>Download</b></a> · <a href="https://apps.microsoft.com/detail/9PHCQ1SCQ6MV"><b>Microsoft Store</b></a></p>
 <p align="center"><a href="#music">Music</a> · <a href="#videos">Videos</a> · <a href="#games">Games</a> · <a href="#deskmate">Deskmate</a> · <a href="#install">Install</a> · <a href="#shortcuts">Shortcuts</a> · <a href="#privacy">Privacy</a></p>
 
 ![The two pages of the vixie window: Home, where each moment has its own vixie and its own switch, and Settings](docs/vixie.png)
@@ -109,13 +109,13 @@ You work, it stays beside you. Don't click it five times.
 
 1. Download `vixie_Setup` from the [latest release](https://github.com/vivekchandarana88/vixie/releases/latest) and open it. Windows 10 or 11, 64-bit.
 2. Windows may say "Windows protected your PC", because vixie isn't signed yet. To install it anyway, choose **More info**, then **Run anyway**.
-   If it says **"Smart App Control blocked an app"** instead, see [below](#smart-app-control).
+   If it says **"Smart App Control blocked an app"** instead, see [below](#blocked-by-windows).
 
 vixie tells you when there is a new version. **Settings → Check for updates** installs it. New installations update by themselves while your PC is idle; **Install by itself** turns that on or off.
 
-### Smart App Control
+### Blocked by Windows?
 
-Some Windows 11 computers only run apps from publishers that Microsoft already knows. vixie is not signed yet, so it is blocked there, and Windows [has no way to allow a single app](https://support.microsoft.com/kb/5008908). You can wait for a signed version, or turn Smart App Control off for the whole computer in **Windows Security → App & browser control**. That lowers the protection against every unknown app, not only for vixie, so please do it only if you are comfortable with that.
+Some Windows 11 computers only run apps that Microsoft knows. Get vixie from the [Microsoft Store](https://apps.microsoft.com/detail/9PHCQ1SCQ6MV) there. It is signed by Microsoft and updates by itself.
 
 ## Shortcuts
 
