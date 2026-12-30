@@ -28,8 +28,7 @@ What stays on your computer
   It does not learn what is said.
 - The glass effect uses a picture of the screen area behind vixie. It stays in memory.
 - Windows tells vixie when its one shortcut is pressed. Apart from the game keys named above, vixie does not look at the keyboard.
-- Your settings and an error log are in %APPDATA%\vixie. Versions up to 2.0 also kept a Google key there, for speaking.
-  This version deletes it when it starts, because nothing needs it any more. A key you no longer use can also be deleted at Google.
+- Your settings and an error log are in %APPDATA%\vixie.
 
 Removing vixie
 
