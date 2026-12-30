@@ -128,7 +128,7 @@ You can pick another one in **Settings → Show and hide**.
 
 ## Privacy
 
-- vixie never uses your microphone, and needs no account and no key.
+- vixie never uses your microphone, and needs no account.
 - To join in with **music, videos and games**, it listens to what your computer plays. In games it also looks at a small picture of the game. This runs on your computer, and nothing is stored or sent.
 - The **glass** needs a picture of what is behind it. It stays in memory. You can hide vixie from screenshots and recordings in Settings.
 - The **update check** reads one small file from GitHub when vixie starts, and every six hours if it installs updates by itself. To stop it, turn off both switches in Settings → Updates.
